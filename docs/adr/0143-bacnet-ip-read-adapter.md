@@ -555,3 +555,39 @@ simulator container that writes changing values. B. `bacserv` as is
     crosswalk at ~5127.
   - ADR 0123 Q14 (`0123-edge-store-and-forward.md:444-446`) — a one-line
     note that `F1.3` no longer waits on A4.
+
+## Amendment 1 — read set, host names, device identity (plan rulings, 2026-12-03)
+
+**Status:** Accepted 2026-12-03 (owner, in chat: "Approve the plan, accept Amendment 1, merge 1511 if CI is green";
+proposed the same day). The owner ruled plan questions P5, P7 and P8 of
+[the F1.3 plan](../plans/f1.3-bacnet-ip-read-adapter.md) on 2026-12-03,
+asked one at a time; each changes or adds to a decision above.
+
+**(a) The read set (P5).** Decision 4's "every point of every bound
+device" becomes: every point whose `sourceKey` is in the binding's
+`sourceKeys` (the points mapped to an asset point); when the binding lists
+none (the edge), every point. Subscriptions follow the same set. The edge
+export writes only the mapped points. This is the Modbus rule of the F1.2
+plan (P8 there, ADR 0141 decision 6) and stops an unmapped-key drop being
+counted for every unmapped point on every poll. R1 is unchanged: every poll
+reads every point of that set.
+
+**(b) Host names (P7).** Decision 5's `host` is an IPv4 literal or a host
+name; an IPv6 literal is refused in v1 (the library opens a `udp4` socket
+and splits an address on `:`). `connect()` resolves a name once, IPv4
+only; the result is the address of every request and the expected sender
+of every notification (decision 4). A failed lookup rejects `connect()`, so
+the host's backoff applies. A name whose address changes is picked up at
+the next restart.
+
+**(c) Device identity (P8).** Unicast with no routing addresses a device by
+IP alone, so decision 6's `deviceInstance` becomes an identity check: the
+first poll after `connect()` reads the Device object's
+`object-identifier` (wildcard instance 4,194,303); a mismatch marks that
+binding's points `good: false` (decision 9), is logged once, and is checked
+again on each later poll until it matches. A COV notification is accepted
+only when its `initiatingDeviceId` equals the binding's `deviceInstance`
+(with decision 4's sender and object checks). So two bindings with
+different instances on one address cannot both read in v1; that waits for
+the routed-addressing row (decision 6).
+
