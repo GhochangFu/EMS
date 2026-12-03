@@ -579,6 +579,9 @@ export const STRICTNESS_LEDGER: Record<string, LedgerEntry> = {
   // `F1.2` (ADR 0141 decision 15): the registers come from the profile row, so a `registers` or
   // `device` key must be a 400, never a list silently dropped and answered 200.
   setRtuModbusBodySchema: STRICT(CALLER_ERROR),
+  // `F1.3` (ADR 0143 decision 15, plan C19): the points come from the profile row, so a `points`,
+  // `registers` or `device` key must be a 400, never a list silently dropped and answered 200.
+  setRtuBacnetBodySchema: STRICT(CALLER_ERROR),
   // `F1.2` (ADR 0141 decision 10): one key; a stray key (an organization id) is a caller error.
   setOrganizationPollIntervalBodySchema: STRICT(CALLER_ERROR),
   // `F4.359` (ADR 0131, plan D1): the window's organization is its targets'; an `organizationId`, a

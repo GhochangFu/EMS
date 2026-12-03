@@ -42,7 +42,7 @@ function build(): { controller: RtusAdminController; calls: Recorded } {
     },
   } as unknown as RtusAdminService;
   // F4.333 / F1.2: the credential and Modbus services are not reached by these routes.
-  return { controller: new RtusAdminController(fake, {} as never, {} as never), calls };
+  return { controller: new RtusAdminController(fake, {} as never, {} as never, {} as never), calls };
 }
 
 function createBody(mqttTopic: string): Record<string, unknown> {

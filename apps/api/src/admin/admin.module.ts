@@ -96,6 +96,7 @@ import { OrganizationsAdminController } from "./organizations/organizations.cont
 import { OrganizationsAdminService } from "./organizations/organizations.service";
 import { RtusAdminController } from "./rtus/rtus.controller";
 import { RtusCredentialsService } from "./rtus/rtus-credentials.service";
+import { RtusBacnetService } from "./rtus/rtus-bacnet.service";
 import { RtusModbusService } from "./rtus/rtus-modbus.service";
 import { RtusAdminService } from "./rtus/rtus.service";
 import { ManualReadingsController } from "./telemetry-entry/manual-readings.controller";
@@ -206,6 +207,8 @@ import { WorkOrderSlaPoliciesAdminService } from "./work-order-sla-policies/work
     RtusAdminService,
     RtusCredentialsService,
     RtusModbusService,
+    // F1.3 / ADR 0143 decision 15 — the RTU BACnet bind.
+    RtusBacnetService,
     AssetGroupsAdminService,
     AssetsAdminService,
     AssetPointsAdminService,
