@@ -6,6 +6,7 @@ import {
   anOrganizationOutOfReachIsA404BeforeAnyRead,
   aViewerIsRefusedTheReadsFirst,
   theStockListAndAnUnknownCode,
+  theStockListIsTaggedAndItsCodesAreUnique,
 } from "./device-profiles.service.gates.spec";
 
 /** Vitest entry point — assertions live in the sibling `.spec` (ADR 0014). */
@@ -16,4 +17,6 @@ describe("F1.2 — the device profile service gates (ADR 0141 decisions 12–14)
     aMalformedInputIsA400BeforeAnyRead());
   it("G4 answers 404 for an organization out of reach, before any read", async () => anOrganizationOutOfReachIsA404BeforeAnyRead());
   it("G5 lists the stock without a read and answers 404 to an unknown stock code", async () => theStockListAndAnUnknownCode());
+  it("G6 tags each stock entry with its protocol and refuses a code shipped twice (F1.3)", () =>
+    theStockListIsTaggedAndItsCodesAreUnique());
 });

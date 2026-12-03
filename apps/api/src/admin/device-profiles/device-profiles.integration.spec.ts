@@ -2,10 +2,15 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import type pg from "pg";
 import { expect } from "vitest";
 
-import type { DeviceProfile, DeviceProfileDto, JwtPayload } from "@bms/shared";
+import type { BacnetPoint, DeviceProfile, DeviceProfileDto, DeviceProfileProtocol, JwtPayload } from "@bms/shared";
 
-import type { DeviceProfilesAdminService } from "./device-profiles.service";
-import { codeTakenMessage, importRaceMessage, STALE_BASE_MESSAGE } from "./device-profiles.service";
+import type { DeviceProfilesAdminService, StockDeviceProfile } from "./device-profiles.service";
+import {
+  codeTakenMessage,
+  importRaceMessage,
+  PROTOCOL_MISMATCH_MESSAGE,
+  STALE_BASE_MESSAGE,
+} from "./device-profiles.service";
 
 /**
  * `F1.2` (ADR 0141 decisions 12–14, Amendment 2 (b); plan T5.2) — the
@@ -17,6 +22,11 @@ import { codeTakenMessage, importRaceMessage, STALE_BASE_MESSAGE } from "./devic
  * list** through its DI token: the shipped `STOCK_MODBUS_PROFILES` is empty
  * until plan PR 9, and the import cases need entries whose registers the
  * test controls.
+ *
+ * `F1.3` (ADR 0143 decision 12, plan T7.2) adds I8 to I12: a BACnet profile
+ * through every route, a protocol that differs from the row's, the same code
+ * under both protocols, the 256-point bound, and a Modbus create that stores
+ * exactly what F1.2 stored.
  *
  * **Every case is self-contained**: it writes its own codes (the case name in
  * the code), imports its own stock entry, and asserts only on rows and audit
@@ -37,11 +47,11 @@ export type DeviceProfileFixtures = {
   adminB: JwtPayload;
   /** A `location_admin` with one location of organization A and nothing of B. */
   locationAdminA: JwtPayload;
-  stock: Readonly<Record<StockCase, DeviceProfile>>;
+  stock: Readonly<Record<StockCase, StockDeviceProfile>>;
 };
 
 /** One stock entry per case that imports, so no two cases share a code. */
-export type StockCase = "verified" | "peer" | "race" | "audit";
+export type StockCase = "verified" | "peer" | "race" | "audit" | "bacnet";
 
 const SOURCE = { document: "F1.2 fixture manual", revision: "R1", pages: "1-2" };
 
@@ -62,9 +72,24 @@ export function registers(count: number, prefix = "kw"): DeviceProfile["register
   }));
 }
 
-/** The fixture stock list: verified entries, so an import's `true` is visible. */
-export function fixtureStock(stamp: string): Record<StockCase, DeviceProfile> {
-  const entry = (name: StockCase, version: number, prefix: string, count: number): DeviceProfile => ({
+/**
+ * `count` analog-value points with distinct keys and objects, every default
+ * written out as a stored row has it. Not parsed, so 257 can be built.
+ */
+export function points(count: number, prefix = "av"): BacnetPoint[] {
+  return Array.from({ length: count }, (_, i) => ({
+    sourceKey: `${prefix}_${i}`,
+    objectType: "analog-value" as const,
+    objectInstance: i,
+    scale: 1,
+    offset: 0,
+  }));
+}
+
+/** The fixture stock list: verified entries, so an import's `true` is visible; one BACnet entry. */
+export function fixtureStock(stamp: string): Record<StockCase, StockDeviceProfile> {
+  const entry = (name: StockCase, version: number, prefix: string, count: number): StockDeviceProfile => ({
+    protocol: "modbus_tcp",
     code: `f12-${name}-${stamp}`,
     version,
     vendor: "Stock",
@@ -78,6 +103,16 @@ export function fixtureStock(stamp: string): Record<StockCase, DeviceProfile> {
     peer: entry("peer", 1, "repo", 3),
     race: entry("race", 1, "race", 1),
     audit: entry("audit", 2, "aud", 2),
+    bacnet: {
+      protocol: "bacnet",
+      code: `f13-bacnet-${stamp}`,
+      version: 2,
+      vendor: "Stock",
+      model: "bacnet",
+      source: SOURCE,
+      verified: false,
+      registers: points(3, "stk"),
+    },
   };
 }
 
@@ -86,11 +121,50 @@ function code(ctx: DeviceProfileFixtures, suffix: string): string {
 }
 
 function createBody(ctx: DeviceProfileFixtures, organizationId: string, suffix: string, count = 2) {
-  return { organizationId, code: code(ctx, suffix), vendor: "Vendor", model: "Model", source: SOURCE, registers: registers(count) };
+  return {
+    protocol: "modbus_tcp" as const,
+    organizationId,
+    code: code(ctx, suffix),
+    vendor: "Vendor",
+    model: "Model",
+    source: SOURCE,
+    registers: registers(count),
+  };
 }
 
 function saveBody(baseVersion: number, prefix = "kw") {
-  return { baseVersion, vendor: "Vendor", model: "Model", source: SOURCE, registers: registers(2, prefix) };
+  return {
+    protocol: "modbus_tcp" as const,
+    baseVersion,
+    vendor: "Vendor",
+    model: "Model",
+    source: SOURCE,
+    registers: registers(2, prefix),
+  };
+}
+
+/** A BACnet create body; `suffix` lands in the code. */
+function bacnetCreateBody(ctx: DeviceProfileFixtures, organizationId: string, suffix: string, count = 2) {
+  return {
+    protocol: "bacnet" as const,
+    organizationId,
+    code: code(ctx, suffix),
+    vendor: "Integrator",
+    model: "AHU",
+    source: SOURCE,
+    registers: points(count),
+  };
+}
+
+function bacnetSaveBody(baseVersion: number, prefix = "av", count = 2) {
+  return {
+    protocol: "bacnet" as const,
+    baseVersion,
+    vendor: "Integrator",
+    model: "AHU",
+    source: SOURCE,
+    registers: points(count, prefix),
+  };
 }
 
 async function rejection(run: Promise<unknown>): Promise<unknown> {
@@ -113,10 +187,18 @@ async function snapshot(observer: pg.Pool, id: string): Promise<string> {
   return rows[0]!.row;
 }
 
-async function versionsOf(observer: pg.Pool, organizationId: string, profileCode: string): Promise<number[]> {
+/** The versions of `profileCode` the organization holds, under one protocol or (omitted) under any. */
+async function versionsOf(
+  observer: pg.Pool,
+  organizationId: string,
+  profileCode: string,
+  protocol?: DeviceProfileProtocol,
+): Promise<number[]> {
   const { rows } = await observer.query<{ version: number }>(
-    "SELECT version FROM bms.device_profiles WHERE organization_id = $1 AND code = $2 ORDER BY version",
-    [organizationId, profileCode],
+    `SELECT version FROM bms.device_profiles
+      WHERE organization_id = $1 AND code = $2 AND ($3::text IS NULL OR protocol = $3)
+      ORDER BY version`,
+    [organizationId, profileCode, protocol ?? null],
   );
   return rows.map((row) => row.version);
 }
@@ -323,7 +405,7 @@ export async function assertTheRegisterBound(ctx: DeviceProfileFixtures): Promis
 
 /**
  * I7 — each of the four writes has one audit row with the row's organization,
- * code, version and register count, and no register list.
+ * protocol (`F1.3`), code, version and register count, and no register list.
  */
 export async function assertEveryWriteIsAudited(ctx: DeviceProfileFixtures): Promise<void> {
   const created = await ctx.svc.create(ctx.adminA, createBody(ctx, ctx.orgA, "i7"));
@@ -353,6 +435,7 @@ export async function assertEveryWriteIsAudited(ctx: DeviceProfileFixtures): Pro
     expect(audit.action).toBe(action);
     expect(audit.organization_id).toBe(row.organizationId);
     expect(audit.payload).toMatchObject({
+      protocol: row.protocol,
       code: row.code,
       version: row.version,
       verified: row.verified,
@@ -363,4 +446,177 @@ export async function assertEveryWriteIsAudited(ctx: DeviceProfileFixtures): Pro
       expect(audit.text).not.toContain(`"${register.sourceKey}"`);
     }
   }
+}
+
+/** The stored row as JSON, without the columns a write chooses (id, time). */
+async function storedColumns(observer: pg.Pool, id: string): Promise<Record<string, unknown>> {
+  const { rows } = await observer.query<{ row: Record<string, unknown> }>(
+    "SELECT to_jsonb(d) - 'id' - 'created_at' AS row FROM bms.device_profiles d WHERE id = $1",
+    [id],
+  );
+  return rows[0]!.row;
+}
+
+/**
+ * I8 — a BACnet profile goes through every route: created at version 1 with
+ * its point defaults filled, saved to version 2, copied under a new code, and
+ * imported from the stock list; every row carries `protocol: "bacnet"` and its
+ * points, and the stored column says `bacnet`.
+ */
+export async function assertABacnetProfileThroughEveryRoute(ctx: DeviceProfileFixtures): Promise<void> {
+  const body = bacnetCreateBody(ctx, ctx.orgA, "i8");
+  const { scale: _scale, offset: _offset, ...bare } = body.registers[0]!;
+  // The defaults are the server's: a body that leaves them out gets them stored.
+  const v1 = await ctx.svc.create(ctx.adminA, { ...body, registers: [bare, body.registers[1]!] });
+  expect([v1.protocol, v1.version, v1.verified, v1.createdBy]).toEqual(["bacnet", 1, false, ctx.adminAId]);
+  expect(v1.registers).toEqual(points(2));
+  expect((await storedColumns(ctx.observer, v1.id)).protocol).toBe("bacnet");
+
+  const v2 = await ctx.svc.saveVersion(ctx.adminA, v1.id, bacnetSaveBody(1, "edit", 3));
+  expect([v2.protocol, v2.code, v2.version]).toEqual(["bacnet", v1.code, 2]);
+  expect(v2.registers).toEqual(points(3, "edit"));
+  expect(await versionsOf(ctx.observer, ctx.orgA, v1.code, "bacnet")).toEqual([1, 2]);
+
+  const copyCode = code(ctx, "i8-copy");
+  const copied = await ctx.svc.copy(ctx.adminA, v2.id, { code: copyCode });
+  expect([copied.protocol, copied.code, copied.version, copied.verified]).toEqual(["bacnet", copyCode, 1, false]);
+  expect(copied.registers).toEqual(v2.registers);
+
+  const entry = ctx.stock.bacnet;
+  const imported = await ctx.svc.importStock(ctx.adminA, entry.code, { organizationId: ctx.orgA });
+  expect([imported.protocol, imported.version, imported.stockCode, imported.stockVersion]).toEqual([
+    "bacnet",
+    1,
+    entry.code,
+    entry.version,
+  ]);
+  expect(imported.registers).toEqual(entry.registers);
+
+  const listed = await ctx.svc.list(ctx.adminA, { organizationId: ctx.orgA });
+  const mine = listed.filter((row) => [v1.code, copyCode, entry.code].includes(row.code));
+  expect(mine.map((row) => [row.code, row.version, row.protocol])).toEqual(
+    [
+      [v1.code, 2, "bacnet"],
+      [v1.code, 1, "bacnet"],
+      [copyCode, 1, "bacnet"],
+      [entry.code, 1, "bacnet"],
+    ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+  );
+}
+
+/**
+ * I9 — a save whose `protocol` differs from the row's is a 400 and writes
+ * nothing, in both directions: a profile never changes protocol (ADR 0143
+ * decision 13). Another organization's admin still gets the 404 first.
+ */
+export async function assertASaveCannotChangeTheProtocol(ctx: DeviceProfileFixtures): Promise<void> {
+  const bacnet = await ctx.svc.create(ctx.adminA, bacnetCreateBody(ctx, ctx.orgA, "i9-b"));
+  const modbus = await ctx.svc.create(ctx.adminA, createBody(ctx, ctx.orgA, "i9-m"));
+  const before = [await snapshot(ctx.observer, bacnet.id), await snapshot(ctx.observer, modbus.id)];
+
+  for (const [row, body] of [
+    [bacnet, saveBody(1)],
+    [modbus, bacnetSaveBody(1)],
+  ] as const) {
+    const err = await rejection(ctx.svc.saveVersion(ctx.adminA, row.id, body));
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect((err as BadRequestException).message).toBe(PROTOCOL_MISMATCH_MESSAGE);
+    expect(await versionsOf(ctx.observer, ctx.orgA, row.code)).toEqual([1]);
+  }
+  expect([await snapshot(ctx.observer, bacnet.id), await snapshot(ctx.observer, modbus.id)]).toEqual(before);
+  expect(await rejection(ctx.svc.saveVersion(ctx.adminB, bacnet.id, saveBody(1)))).toBeInstanceOf(NotFoundException);
+
+  const { rows } = await ctx.observer.query("SELECT 1 FROM bms.audit_log WHERE entity_id = ANY($1::uuid[]) AND action = $2", [
+    [bacnet.id, modbus.id],
+    "master.device_profile.save_version",
+  ]);
+  expect(rows).toEqual([]);
+}
+
+/** I10 — organization B gets 404 on every route of A's BACnet profile, and lists none of it; A reads its own. */
+export async function assertABacnetProfileIsIsolated(ctx: DeviceProfileFixtures): Promise<void> {
+  const a = await ctx.svc.create(ctx.adminA, bacnetCreateBody(ctx, ctx.orgA, "i10"));
+  expect((await ctx.svc.getById(ctx.adminA, a.id)).protocol).toBe("bacnet");
+  for (const run of [
+    () => ctx.svc.getById(ctx.adminB, a.id),
+    () => ctx.svc.saveVersion(ctx.adminB, a.id, bacnetSaveBody(1)),
+    () => ctx.svc.copy(ctx.adminB, a.id, { code: code(ctx, "i10-stolen") }),
+    () => ctx.svc.create(ctx.adminB, bacnetCreateBody(ctx, ctx.orgA, "i10-intrude")),
+  ]) {
+    expect(await rejection(run())).toBeInstanceOf(NotFoundException);
+  }
+  const listedB = await ctx.svc.list(ctx.adminB, { organizationId: ctx.orgB });
+  expect(listedB.map((row) => row.id)).not.toContain(a.id);
+  expect(await versionsOf(ctx.observer, ctx.orgA, a.code)).toEqual([1]);
+  const { rows } = await ctx.observer.query("SELECT 1 FROM bms.device_profiles WHERE code = ANY($1::text[])", [
+    [code(ctx, "i10-stolen"), code(ctx, "i10-intrude")],
+  ]);
+  expect(rows).toEqual([]);
+}
+
+/**
+ * I11 — one code under both protocols is two profiles: both create at
+ * version 1 (no 409, the unique key includes the protocol), and each versions
+ * independently of the other.
+ */
+export async function assertOneCodeVersionsPerProtocol(ctx: DeviceProfileFixtures): Promise<void> {
+  const modbus = await ctx.svc.create(ctx.adminA, createBody(ctx, ctx.orgA, "i11"));
+  const bacnet = await ctx.svc.create(ctx.adminA, bacnetCreateBody(ctx, ctx.orgA, "i11"));
+  expect(bacnet.code).toBe(modbus.code);
+  expect([modbus.version, bacnet.version]).toEqual([1, 1]);
+
+  const modbus2 = await ctx.svc.saveVersion(ctx.adminA, modbus.id, saveBody(1));
+  const modbus3 = await ctx.svc.saveVersion(ctx.adminA, modbus2.id, saveBody(2));
+  expect(modbus3.version).toBe(3);
+  // The BACnet profile's newest is still its own version 1, not the Modbus 3.
+  const bacnet2 = await ctx.svc.saveVersion(ctx.adminA, bacnet.id, bacnetSaveBody(1));
+  expect([bacnet2.protocol, bacnet2.version]).toEqual(["bacnet", 2]);
+  expect(await versionsOf(ctx.observer, ctx.orgA, modbus.code, "modbus_tcp")).toEqual([1, 2, 3]);
+  expect(await versionsOf(ctx.observer, ctx.orgA, modbus.code, "bacnet")).toEqual([1, 2]);
+  // A stale base is judged against the row's own protocol only.
+  expectConflict(await rejection(ctx.svc.saveVersion(ctx.adminA, bacnet.id, bacnetSaveBody(1))), STALE_BASE_MESSAGE);
+  // A create of a code taken under the same protocol is still a 409.
+  expectConflict(
+    await rejection(ctx.svc.create(ctx.adminA, bacnetCreateBody(ctx, ctx.orgA, "i11"))),
+    codeTakenMessage(modbus.code),
+  );
+}
+
+/** I12 — 257 BACnet points is a 400 on a create and a save, and 256 is stored. */
+export async function assertTheBacnetPointBound(ctx: DeviceProfileFixtures): Promise<void> {
+  expect(await rejection(ctx.svc.create(ctx.adminA, bacnetCreateBody(ctx, ctx.orgA, "i12-big", 257)))).toBeInstanceOf(
+    BadRequestException,
+  );
+  const max = await ctx.svc.create(ctx.adminA, bacnetCreateBody(ctx, ctx.orgA, "i12-max", 256));
+  expect(max.registers).toHaveLength(256);
+  const tooMany = bacnetSaveBody(1, "av", 257);
+  expect(await rejection(ctx.svc.saveVersion(ctx.adminA, max.id, tooMany))).toBeInstanceOf(BadRequestException);
+  expect(await versionsOf(ctx.observer, ctx.orgA, code(ctx, "i12-big"))).toEqual([]);
+  expect(await versionsOf(ctx.observer, ctx.orgA, max.code)).toEqual([1]);
+}
+
+/**
+ * I13 — a Modbus create stores exactly the columns F1.2 stored: the protocol
+ * `modbus_tcp`, the body's fields, the defaults filled, `verified` false, no
+ * stock pair, the caller as `created_by`. Every column is named, so a column
+ * the dispatch wrote differently is a diff here.
+ */
+export async function assertAModbusCreateIsUnchanged(ctx: DeviceProfileFixtures): Promise<void> {
+  const body = createBody(ctx, ctx.orgA, "i13");
+  const created = await ctx.svc.create(ctx.adminA, body);
+  expect(await storedColumns(ctx.observer, created.id)).toEqual({
+    organization_id: ctx.orgA,
+    protocol: "modbus_tcp",
+    code: body.code,
+    version: 1,
+    vendor: "Vendor",
+    model: "Model",
+    source: SOURCE,
+    verified: false,
+    registers: registers(2),
+    stock_code: null,
+    stock_version: null,
+    created_by: ctx.adminAId,
+  });
+  expect(created.protocol).toBe("modbus_tcp");
 }
