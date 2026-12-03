@@ -9,6 +9,7 @@
     "start:edge": "node dist/edge-main.js"
   },
   "dependencies": {
+    "@bacnet-js/client": "3.3.2",
     "@bms/db": "workspace:*",
     "@bms/shared": "workspace:*",
     "dotenv": "^16.4.7",
