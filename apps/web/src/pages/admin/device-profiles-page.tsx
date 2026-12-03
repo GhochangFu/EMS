@@ -169,7 +169,7 @@ function DeviceProfilesWorkspace() {
           // A different row, or a new profile, starts the draft again.
           key={editing.kind === "edit" ? editing.base.id : "new"}
           organizationId={organizationId}
-          base={editing.kind === "edit" ? editing.base : null}
+          {...(editing.kind === "edit" ? { base: editing.base } : { base: null, protocol: "modbus_tcp" as const })}
           onClose={closeEditor}
           onReload={reload}
         />
