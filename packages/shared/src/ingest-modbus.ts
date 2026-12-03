@@ -1,11 +1,15 @@
 import { z } from "zod";
 
-import { CATALOG_CODE_PATTERN } from "./constants";
 // Leaf modules, not `./ingest`: that module re-exports this one, and a runtime
 // import back from it would make the schemas depend on entry order.
 import { MODBUS_TYPE_WORDS } from "./ingest-adapters/modbus-codec";
 import { canonicalModbusHost } from "./ingest-adapters/modbus-tcp-hosts";
 import { mqttPayloadReadingKeySchema } from "./ingest-adapters/mqtt-payload-keys";
+import {
+  deviceProfileCodeSchema,
+  deviceProfileReferenceSchema,
+  deviceProfileSourceSchema,
+} from "./ingest-device-profile";
 import { pollIntervalMsSchema } from "./ingest-poll-interval";
 
 /**
@@ -190,13 +194,11 @@ export const modbusUnitIdSchema = z
     message: "a Modbus unit id is 0 to 247, or 255 for a device addressed directly over TCP",
   });
 
-/** A profile code: the `bms.device_profiles.code` CHECK class, at most 64. The profiles API's bodies use it too. */
-export const deviceProfileCodeSchema = z.string().min(1).max(64).regex(CATALOG_CODE_PATTERN);
+// `F1.3` plan C3: the code class moved to the shared leaf; re-exported so no importer changes.
+export { deviceProfileCodeSchema };
 
-/** Provenance only: the profile a device's registers were copied from (decision 15). */
-export const modbusProfileReferenceSchema = z
-  .object({ code: deviceProfileCodeSchema, version: z.number().int().min(1) })
-  .strict();
+/** Provenance only: the profile a device's registers were copied from (decision 15). The shared reference, by identity. */
+export const modbusProfileReferenceSchema = deviceProfileReferenceSchema;
 
 /**
  * The device slice (decision 6). `registers` is always the full, resolved
@@ -276,8 +278,6 @@ export const modbusDraftConfigSchema = z
 
 export type ModbusDraftConfig = z.infer<typeof modbusDraftConfigSchema>;
 
-const sourceTextSchema = z.string().trim().min(1).max(256);
-
 /**
  * A device profile (decision 12): what a stock JSON file holds and what a
  * `bms.device_profiles` row carries beside its organization. `source` cites
@@ -289,9 +289,7 @@ export const deviceProfileSchema = z
     version: z.number().int().min(1),
     vendor: z.string().trim().min(1).max(128),
     model: z.string().trim().min(1).max(128),
-    source: z
-      .object({ document: sourceTextSchema, revision: sourceTextSchema, pages: sourceTextSchema })
-      .strict(),
+    source: deviceProfileSourceSchema,
     verified: z.boolean(),
     registers: modbusRegistersSchema,
   })

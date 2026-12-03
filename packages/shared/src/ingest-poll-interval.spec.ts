@@ -1,6 +1,12 @@
 import { expect } from "vitest";
 
-import { POLL_INTERVAL_MAX_MS, POLL_INTERVAL_MIN_MS, pollIntervalMsSchema } from "./ingest-poll-interval";
+import {
+  BACNET_DEFAULT_POLL_INTERVAL_MS,
+  MODBUS_DEFAULT_POLL_INTERVAL_MS,
+  POLL_INTERVAL_MAX_MS,
+  POLL_INTERVAL_MIN_MS,
+  pollIntervalMsSchema,
+} from "./ingest-poll-interval";
 
 /**
  * `F1.2` / ADR 0141 decision 10 — the one poll interval bound.
@@ -33,4 +39,14 @@ export function assertANonIntegerAStringAndNullAreRefused(): void {
   for (const value of [1.5, 1_000.5, "10000", null, undefined, Number.NaN]) {
     expect(pollIntervalMsSchema.safeParse(value).success, `${String(value)} should be refused`).toBe(false);
   }
+}
+
+/**
+ * `F1.3` plan C20 / ADR 0143 decision 5: the BACnet adapter's own interval is 60 s, one constant
+ * for the adapter, the edge export and the bind dialog. It sits inside the bound, like Modbus's.
+ */
+export function assertTheBacnetDefaultIsSixtySecondsInsideTheBound(): void {
+  expect(BACNET_DEFAULT_POLL_INTERVAL_MS).toBe(60_000);
+  expect(pollIntervalMsSchema.safeParse(BACNET_DEFAULT_POLL_INTERVAL_MS).success).toBe(true);
+  expect(MODBUS_DEFAULT_POLL_INTERVAL_MS).toBe(10_000);
 }

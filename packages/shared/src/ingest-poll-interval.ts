@@ -25,6 +25,13 @@ export const POLL_INTERVAL_MAX_MS = 3_600_000;
  */
 export const MODBUS_DEFAULT_POLL_INTERVAL_MS = 10_000;
 
+/**
+ * ADR 0143 decision 5 (`F1.3` plan C20): the BACnet adapter's own interval, the last fallback, as
+ * the Modbus one above. Slower, because a COV subscription carries the faster changes between
+ * polls. One constant for the adapter, the edge export and the bind dialog.
+ */
+export const BACNET_DEFAULT_POLL_INTERVAL_MS = 60_000;
+
 /** An integer number of milliseconds inside the bounds. No string, no null. */
 export const pollIntervalMsSchema = z.number().int().min(POLL_INTERVAL_MIN_MS).max(POLL_INTERVAL_MAX_MS);
 
