@@ -592,6 +592,33 @@ different instances on one address cannot both read in v1; that waits for
 the routed-addressing row (decision 6).
 
 
+## Amendment 2 — identity until matched, one connection's settings (PR 6 review, 2026-12-03)
+
+**Status:** Accepted 2026-12-03 (owner, in chat, two questions asked one
+at a time while PR 6 was in review; both as recommended). Each tightens a
+decision above; neither adds scope.
+
+**(a) A device reads only once its identity matches.** Amendment 1 (c)
+says a mismatch marks the binding's points bad. It now reads: until the
+Device object's `object-identifier` answer **matches** the binding's
+`deviceInstance`, that binding's points are `good: false` (decision 9). Any
+other outcome of the wildcard read — an Error PDU, a Reject or Abort, a
+property error, an answer that is not a Device identifier, or no answer —
+counts as not matched: it is logged once per device (fixed text, no host)
+and asked again on each later poll. The cost is accepted: a controller that
+does not answer the wildcard instance never reads; the real-device read
+(decision 18) finds that, and a per-RTU opt-out would be a new row. The
+reason is P8's: no silent read of the wrong controller after an address
+change.
+
+**(b) RTUs on one BACnet endpoint share one connection's settings.** Two
+RTUs whose `host` and `port` match share one adapter and one connection
+(decision 5). They must also agree on `timeoutMs`, `retries` and
+`covLifetimeSeconds`; a second RTU that differs is skipped by name when the
+host plans its endpoints, instead of silently running on the first RTU's
+values. This is ADR 0141's rule for Modbus request settings, carried to
+BACnet.
+
 ## Build record (`F1.3`)
 
 ### PR 2 — the dependency (2026-12-03)
@@ -635,5 +662,25 @@ the routed-addressing row (decision 6).
   path, confirming decision 8's rule by number. The library has no API to
   send a Reject or an Abort; the spike built them by hand. `close()` rejects
   pending requests with `ERR_TIMEOUT`, not a closed error (read, not run).
-- **S4, COV against `bacserv`**: not run here (no Docker in the session's
-  container). Owed before PR 6's COV half, with the plan's stop rule (P4).
+- **S4, COV against `bacserv`** (2026-12-03): **passed**, so P4's stop
+  rule did not fire. Run in the session's container against `bacserv` built
+  natively (`make server`) from `bacnet-stack-1.7.0` (commit `03acade7`),
+  device instance 1234 on port 47808, with the client on the injected
+  transport at an ephemeral port. `subscribeCov` (unconfirmed, lifetime 300)
+  is acknowledged and an initial `covNotifyUnconfirmed` arrives on the
+  ephemeral port at once; its `header.sender.address` is the bare IPv4
+  string (device on 47808); `values` carry present-value (85) and
+  status-flags (111), each with an extra `priority` field. **The client
+  decodes `initiatingDeviceId` as an object `{ type: 8, instance }`, not the
+  number its `CovNotifyPayload` type declares** — the identity check
+  compares `.instance`. A cancellation (`cancel = true`) is acknowledged.
+  Refusals: the Device object has no COV, `BacnetError - Class:1 - Code:45`
+  (object / optional-functionality-not-supported); a missing object,
+  `Class:1 - Code:31` (unknown-object); a full table ("no space", decision
+  2), `Class:3 - Code:19` (resources / no-space-to-add-list-element), after
+  128 live subscriptions (`bacserv`'s table, shared by every subscriber).
+  The wildcard Device read (instance 4,194,303) answers with the device's
+  identifier (Amendment 1 (c)). `readProperty` takes the property id as a
+  number (`readProperty(receiver, objectId, propertyId, options?)`), unlike
+  `readPropertyMultiple`'s `{ id, index }`. Still owed: S1 re-checked on
+  Node 24 (this container has Node 22).
