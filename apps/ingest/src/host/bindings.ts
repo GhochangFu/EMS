@@ -2,10 +2,8 @@ import {
   INGEST_PROTOCOLS,
   MQTT_BUILTIN_PAYLOAD_FORMAT_CODE,
   mqttPayloadFormatDefinitionSchema,
-  modbusTcpHostAllowed,
   mqttPlaintextDecision,
   type IngestProtocol,
-  type ModbusTcpHostAllowList,
 } from "@bms/shared/ingest";
 
 import { isHostPaced } from "../adapter/mode.js";
@@ -18,6 +16,7 @@ import {
 } from "./binding-targets.js";
 import type { PointIndex, PointTarget } from "./normaliser.js";
 import { keyVersionDetail, narrowCredentials } from "./binding-credentials.js";
+import { pollHostRefusal, type PollHostLists } from "./poll-host-guard.js";
 import { combineEndpointPollIntervals, resolveRtuPollInterval, type PollIntervalLevel } from "./poll-interval.js";
 import {
   configFingerprint,
@@ -371,9 +370,7 @@ export type PlanOptions = {
    * set — fail closed: no `tls: false` RTU is served.
    */
   readonly mqttPlaintextHosts?: ReadonlySet<string>;
-  /** `MODBUS_TCP_HOSTS`, parsed (ADR 0141 decision 22). Absent dials no Modbus host — fail closed. */
-  readonly modbusTcpHosts?: ModbusTcpHostAllowList;
-};
+} & PollHostLists; // `MODBUS_TCP_HOSTS`, `BACNET_HOSTS` (ADR 0141 decision 22, ADR 0143 decision 10): absent dials nothing.
 
 /**
  * The identity of one supervised endpoint: `(protocol, endpointKey)`.
@@ -393,8 +390,6 @@ export function endpointGroupKey(protocol: IngestProtocol, endpointKey: string):
   return `${protocol}\u0000${endpointKey}`;
 }
 
-const NO_HOSTS: ModbusTcpHostAllowList = { names: new Set(), ipv4Cidrs: [] };
-
 function isIngestProtocol(value: string): value is IngestProtocol {
   return (INGEST_PROTOCOLS as readonly string[]).includes(value);
 }
@@ -409,8 +404,8 @@ function asRecord(value: unknown): Record<string, unknown> {
 function sameConnection(a: unknown, b: unknown): boolean {
   const x = asRecord(a);
   const y = asRecord(b);
-  // F1.2: a Modbus gateway's request settings are one per socket, so they must agree too.
-  return ["host", "port", "tls", "timeoutMs", "interRequestDelayMs"].every((key) => x[key] === y[key]);
+  // F1.2: a Modbus gateway's request settings are one per socket, so they must agree too; F1.3 the same for BACnet.
+  return ["host", "port", "tls", "timeoutMs", "interRequestDelayMs", "retries", "covLifetimeSeconds"].every((key) => x[key] === y[key]);
 }
 
 /**
@@ -796,11 +791,11 @@ export function planEndpoints(rows: readonly BindingRow[], options: PlanOptions)
       continue;
     }
 
-    // ADR 0141 decision 22 (P6): the cloud host dials only a listed Modbus host.
-    // The configured string is matched, never resolved; the edge does not plan here.
-    const modbusHost = (configParsed.data as { host?: unknown }).host;
-    if (protocol === "modbus_tcp" && !modbusTcpHostAllowed(String(modbusHost), options.modbusTcpHosts ?? NO_HOSTS)) {
-      skipped.push({ rtuId, rtuCode: deviceKey, reason: "modbus-host-not-allowed" });
+    // ADR 0141 decision 22, ADR 0143 decision 10: the cloud host dials only a listed Modbus or
+    // BACnet host. The configured string is matched, never resolved; the edge does not plan here.
+    const hostRefusal = pollHostRefusal(protocol, configParsed.data, options);
+    if (hostRefusal !== null) {
+      skipped.push({ rtuId, rtuCode: deviceKey, reason: hostRefusal });
       continue;
     }
 

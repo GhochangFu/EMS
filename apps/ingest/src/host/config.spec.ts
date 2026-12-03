@@ -586,6 +586,43 @@ export function runModbusTcpHostsConfigTests(): void {
 }
 
 /**
+ * `F1.3` / ADR 0143 decision 10 (plan C17, T6.6) — `BACNET_HOSTS`, the same
+ * format and parser as `MODBUS_TCP_HOSTS`. Unset reads no BACnet endpoint; a
+ * bad entry refuses to boot with a message naming `BACNET_HOSTS` and the
+ * position, never the Modbus variable and never the entry. Reddens if the
+ * parse reads the Modbus variable or is wrapped in a swallowing `try/catch`.
+ */
+export function runBacnetHostsConfigTests(): void {
+  const unset = readHostConfig({ ...BASE }).bacnetHosts;
+  assert(
+    unset.names.size === 0 && unset.ipv4Cidrs.length === 0,
+    "an unset BACNET_HOSTS allows the cloud host to read no BACnet endpoint",
+  );
+  const listed = readHostConfig({
+    ...BASE,
+    BACNET_HOSTS: " Controller.Site , 10.0.1.7/24",
+    MODBUS_TCP_HOSTS: "meter.site",
+  }).bacnetHosts;
+  assert(
+    [...listed.names].join(",") === "controller.site" &&
+      listed.ipv4Cidrs.length === 1 &&
+      listed.ipv4Cidrs[0]!.base === 0x0a000100 &&
+      listed.ipv4Cidrs[0]!.prefix === 24,
+    `BACNET_HOSTS is read on its own, trimmed and lower-cased, got ${[...listed.names].join(",")}`,
+  );
+  const err = thrownBy(
+    () => readHostConfig({ ...BASE, BACNET_HOSTS: "ok.site,hidden.site:47808" }),
+    "a bad BACNET_HOSTS entry",
+  );
+  assert(nameOf(err) === "BacnetHostsConfigError", `wrong error: ${nameOf(err)}`);
+  assert(
+    messageOf(err) === "BACNET_HOSTS entry 2 is not a host name, an IP address or an IPv4 CIDR block",
+    `the refusal names BACNET_HOSTS and the position: ${messageOf(err)}`,
+  );
+  assert(!messageOf(err).includes("hidden.site"), "the refusal never echoes the entry");
+}
+
+/**
  * `E7.2` / ADR 0123 decision 10 — `INGEST_NOTIFY_LIVE_WINDOW_MS`, the window
  * inside which `writeResolved` notifies a row.
  *

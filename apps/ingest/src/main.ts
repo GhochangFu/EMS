@@ -23,6 +23,7 @@ import { createHostLogger, errorKind } from "./host/logger.js";
 import type { PointIndex, WriteResult } from "./host/normaliser.js";
 import { droppedCount, resolveSamples, writeResolved } from "./host/normaliser.js";
 import { createPlanWarningReporter, createReloadSkipReporter } from "./host/once-per-key.js";
+import { POLL_HOST_REFUSALS } from "./host/poll-host-guard.js";
 import { createEndpointRegistry } from "./host/reconcile.js";
 import { createSupervisor, realScheduler, type Supervisor } from "./host/supervisor.js";
 import { authenticate, gatewayHealth, type GatewaySnapshot, loadGateways } from "./host/uplink-gateways.js";
@@ -130,6 +131,7 @@ async function main(): Promise<void> {
     // ADR 0114 decision 3: the host, not the adapter, applies the plain-MQTT rule.
     mqttPlaintextHosts: hostConfig.mqttPlaintextHosts,
     modbusTcpHosts: hostConfig.modbusTcpHosts,
+    bacnetHosts: hostConfig.bacnetHosts,
   };
 
   let skipped: readonly SkippedBinding[] = [];
@@ -143,9 +145,9 @@ async function main(): Promise<void> {
   let edgeServed: EdgeServed = initial.edgeServed;
   deviceHealth.planChanged(monitoredRtuIds(initial.endpoints, initial.edgeServed), initial.endpoints.length);
   let gatewaySnapshot: GatewaySnapshot = await loadGateways(pool);
-  // ADR 0141 decision 22: an RTU whose Modbus host is not on MODBUS_TCP_HOSTS is
-  // logged once per RTU per process, at boot or at the reload that first plans it.
-  const reloadSkips = createReloadSkipReporter(logger, new Set(["modbus-host-not-allowed"]));
+  // ADR 0141 decision 22, ADR 0143 decision 10: an RTU whose Modbus or BACnet host is not on
+  // its allow-list is logged once per RTU per process, at boot or at the reload that first plans it.
+  const reloadSkips = createReloadSkipReporter(logger, new Set<string>(POLL_HOST_REFUSALS));
   reloadSkips.boot(initial.skipped);
   for (const skip of initial.skipped) {
     // Once per RTU per process (§3) — this is the only place it is logged.

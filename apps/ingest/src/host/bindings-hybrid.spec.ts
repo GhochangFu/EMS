@@ -1,4 +1,4 @@
-import type { IngestProtocol } from "@bms/shared/ingest";
+import { parseBacnetHosts, type IngestProtocol } from "@bms/shared/ingest";
 import { expect } from "vitest";
 import { z } from "zod";
 
@@ -46,11 +46,14 @@ const strictHybridFactory: IngestAdapterFactory = {
 
 const mqttFactory = mqttAdapterFactory as unknown as IngestAdapterFactory;
 
-const options = () =>
-  makeOptions({
+const options = () => ({
+  ...makeOptions({
     lookup: (protocol: IngestProtocol) =>
       protocol === "bacnet" ? strictHybridFactory : protocol === "mqtt" ? mqttFactory : undefined,
-  });
+  }),
+  // PR 6: the fake is filed under `bacnet`, so the cloud host's BACNET_HOSTS guard applies to it.
+  bacnetHosts: parseBacnetHosts("10.0.0.9"),
+});
 
 /** One BACnet RTU row behind 10.0.0.9, with its own device instance and stored interval. */
 const bacnetRow = (
