@@ -42,6 +42,8 @@ const HEALTH_POLL_MS = 777;
 type ScriptedHybrid = {
   readonly adapter: HybridIngestAdapter<unknown, unknown>;
   finishConnect(): void;
+  /** Resolves a pending `subscribe()`; a no-op unless the adapter was built with `deferSubscribe`. */
+  finishSubscribe(): void;
   emit(samples: readonly SourceSample[]): void;
   finishPoll(samples: readonly SourceSample[]): void;
   failPoll(reason?: string): void;
@@ -53,8 +55,14 @@ type ScriptedHybrid = {
   readonly disconnects: number;
 };
 
-function makeScriptedHybrid(): ScriptedHybrid {
+/**
+ * `deferSubscribe` holds `subscribe()` open until the test resolves it, so a
+ * host that does not await it before polling is visible; by default it
+ * resolves at once, as Amendment 11 (b) says a hybrid adapter's should.
+ */
+function makeScriptedHybrid(options: { deferSubscribe?: boolean } = {}): ScriptedHybrid {
   let resolveConnect: (() => void) | null = null;
+  let resolveSubscribe: (() => void) | null = null;
   let sink: ((samples: readonly SourceSample[]) => void) | null = null;
   let resolvePoll: ((samples: readonly SourceSample[]) => void) | null = null;
   let rejectPoll: ((error: Error) => void) | null = null;
@@ -79,6 +87,11 @@ function makeScriptedHybrid(): ScriptedHybrid {
     async subscribe(emit) {
       calls.push("subscribe");
       sink = emit;
+      if (options.deferSubscribe === true) {
+        await new Promise<void>((resolve) => {
+          resolveSubscribe = resolve;
+        });
+      }
     },
     async poll() {
       calls.push("poll");
@@ -100,6 +113,7 @@ function makeScriptedHybrid(): ScriptedHybrid {
     adapter,
     calls,
     finishConnect: () => resolveConnect?.(),
+    finishSubscribe: () => resolveSubscribe?.(),
     emit: (samples) => sink?.(samples),
     finishPoll: (samples) => resolvePoll?.(samples),
     failPoll: (reason = "no device answered") => rejectPoll?.(new Error(reason)),
@@ -179,11 +193,22 @@ async function connect(scripted: ScriptedHybrid): Promise<void> {
   await nextTick();
 }
 
-/** H1: `subscribe` once, after `connect` and before the first `poll`. */
+/**
+ * H1: `subscribe` once, after `connect`, and the first `poll` only after
+ * `subscribe` has resolved — the host awaits it (Amendment 11 (b)).
+ */
 export async function assertSubscribeRunsOnceBetweenConnectAndTheFirstPoll(): Promise<void> {
-  const scripted = makeScriptedHybrid();
+  const scripted = makeScriptedHybrid({ deferSubscribe: true });
   const { supervisor, fake } = startHybrid([scripted]);
   await connect(scripted);
+  await fake.flush(1);
+  assert(
+    scripted.calls.join(",") === "connect,subscribe" && scripted.pollCalls === 0,
+    `no poll may start while subscribe() is pending; saw ${scripted.calls.join(",")}`,
+  );
+  scripted.finishSubscribe();
+  await nextTick();
+  await nextTick();
   assert(
     scripted.calls.join(",") === "connect,subscribe,poll",
     `the host must connect, subscribe, then poll; saw ${scripted.calls.join(",")}`,
@@ -200,7 +225,7 @@ export async function assertSubscribeRunsOnceBetweenConnectAndTheFirstPoll(): Pr
   await stopSupervisor(supervisor, fake);
 }
 
-/** H2 and H3: the plan's interval between polls, and never two polls at once. */
+/** H2: the plan's interval between polls, and never two polls at once. */
 export async function assertPollsArePacedByThePlanAndNeverOverlap(): Promise<void> {
   const scripted = makeScriptedHybrid();
   const { supervisor, fake } = startHybrid([scripted]);
@@ -222,7 +247,7 @@ export async function assertPollsArePacedByThePlanAndNeverOverlap(): Promise<voi
   await stopSupervisor(supervisor, fake);
 }
 
-/** H4: a pushed sample and a polled sample both reach the write seam. */
+/** H3: a pushed sample and a polled sample both reach the write seam. */
 export async function assertPushedAndPolledSamplesAreBothWritten(): Promise<void> {
   const scripted = makeScriptedHybrid();
   const { supervisor, fake, written } = startHybrid([scripted]);
@@ -238,7 +263,7 @@ export async function assertPushedAndPolledSamplesAreBothWritten(): Promise<void
 }
 
 /**
- * H5 and H6: a rejected poll with `health()` `disconnected` restarts the
+ * H4: a rejected poll with `health()` `disconnected` restarts the
  * adapter; the restart runs `connect` and `subscribe` again; and the old
  * instance's sink is refused once it has been superseded.
  */
@@ -285,7 +310,7 @@ function backoffSteps(delays: readonly number[]): number[] {
 }
 
 /**
- * H7: the backoff is not reset by `connect` (a UDP connect cannot fail, so a
+ * H5: the backoff is not reset by `connect` (a UDP connect cannot fail, so a
  * reset there would re-dial a dark endpoint every second) …
  */
 export async function assertConnectDoesNotResetTheBackoff(): Promise<void> {
@@ -300,7 +325,7 @@ export async function assertConnectDoesNotResetTheBackoff(): Promise<void> {
   await stopSupervisor(supervisor, fake);
 }
 
-/** … and IS reset by the first good poll. */
+/** H6: … and IS reset by the first good poll. */
 export async function assertAGoodPollResetsTheBackoff(): Promise<void> {
   const instances = [1, 2, 3].map(() => makeScriptedHybrid());
   const [first, second] = instances as [ScriptedHybrid, ScriptedHybrid];
@@ -323,7 +348,7 @@ export async function assertAGoodPollResetsTheBackoff(): Promise<void> {
   await stopSupervisor(supervisor, fake);
 }
 
-/** H8: `watchPushHealth` does not run — a `disconnected` between polls restarts nothing by itself. */
+/** H7: `watchPushHealth` does not run — a `disconnected` between polls restarts nothing by itself. */
 export async function assertNoPushHealthWatchRuns(): Promise<void> {
   const first = makeScriptedHybrid();
   const second = makeScriptedHybrid();
@@ -337,7 +362,7 @@ export async function assertNoPushHealthWatchRuns(): Promise<void> {
   await stopSupervisor(supervisor, fake);
 }
 
-/** H9: the "endpoint connected" line carries the resolved `pollIntervalMs`. */
+/** H8: the "endpoint connected" line carries the resolved `pollIntervalMs`. */
 export async function assertTheConnectedLineCarriesTheInterval(): Promise<void> {
   const scripted = makeScriptedHybrid();
   const { supervisor, fake, logged } = startHybrid([scripted]);

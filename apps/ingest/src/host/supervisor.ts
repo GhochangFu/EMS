@@ -599,8 +599,12 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
             });
             await runPollLoop(adapter, controller.signal, resetOnGoodRead);
             break;
-          default:
-            assertNever(adapter);
+          default: {
+            // The `never` binding keeps the compile-time check; the error
+            // names the mode, not "[object Object]".
+            const unhandled: never = adapter;
+            assertNever((unhandled as { readonly mode: never }).mode);
+          }
         }
       } catch (error) {
         state = "disconnected";

@@ -112,7 +112,15 @@ export type HybridIngestAdapter<TConfig, TDevice> = IngestAdapterBase<TConfig, T
   readonly defaultPollIntervalMs: number;
   /** Attaches the sink. Nothing may be emitted before it is called or after `disconnect()` (§5 rule 8). */
   subscribe(emit: (samples: readonly SourceSample[]) => void): Promise<void>;
-  /** One complete read cycle across every binding. The host guarantees no overlap. */
+  /**
+   * One complete read cycle across every binding. The host guarantees no overlap.
+   *
+   * **Resolves only after a real request has gone to each bound device** (ADR
+   * 0143 R1: every poll sends at least one request per device). The host
+   * resets the endpoint's restart backoff on any poll that resolves, so a
+   * `poll()` that resolved from cached or pushed values without asking the
+   * device would let a dark endpoint be re-dialled every second.
+   */
   poll(): Promise<readonly SourceSample[]>;
 };
 
