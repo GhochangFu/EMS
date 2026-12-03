@@ -251,17 +251,9 @@ export function bacnetContractFixtures(): AdapterContractFixtures<BacnetConfig, 
       const adapter = createBacnetAdapter(fake.transport());
       const firstOf: Record<string, number> = { "DEV-1": 1, "DEV-2": 11 };
       return {
-        // BACnet subscribes only inside `poll()` (decision 4) and accepts a notification only for
-        // a live subscription (decision 4, plan C15), while the suite pushes before its first
-        // poll. So the instance it drives has already polled once when `connect()` resolves:
-        // every check still runs on the real `subscribe`, `poll` and `disconnect`.
-        adapter: {
-          ...adapter,
-          connect: async (context) => {
-            await adapter.connect(context);
-            await adapter.poll();
-          },
-        },
+        // The suite polls once before its push checks, so the subscriptions BACnet sends inside
+        // `poll()` (decision 4) are live when it delivers (PR 6 review Q1).
+        adapter,
         completeConnect: () => undefined,
         deliverSamples: (deviceKey) => fake.notify(`analog-value:${firstOf[deviceKey] ?? 0}`),
         failNextConnect: () => {

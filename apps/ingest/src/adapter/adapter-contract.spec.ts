@@ -503,6 +503,12 @@ async function runHybridCases<TConfig, TDevice>(
       `${label} a hybrid adapter's fixtures must provide deliverSamples (ADR 0016 Amendment 11 (c))`,
     );
 
+    // One poll first, as the host runs a hybrid adapter: an adapter may set up its push route
+    // only inside `poll()` (BACnet sends SubscribeCOV there, ADR 0143 decision 4). Every push
+    // check below then runs on a route that is really open (F1.3 PR 6 review Q1).
+    const first = await adapter.poll();
+    assert(Array.isArray(first), `${label} poll() must resolve an array`);
+
     // Delivered before `subscribe()` was called: nothing may reach the sink (§5 rule 8).
     under.deliverSamples?.("DEV-1");
     const pushed: SourceSample[] = [];
