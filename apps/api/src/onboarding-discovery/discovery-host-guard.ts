@@ -35,7 +35,7 @@ import { networkInterfaces } from "node:os";
  */
 
 /**
- * Every name Docker DNS answers inside the stack. The 18 services of
+ * Every name Docker DNS answers inside the stack. The 19 services of
  * `docker-compose.yml` (the AWS file declares a subset of them and no
  * aliases today), Docker Desktop's three `*.docker.internal` names, and
  * `localhost`. Lower-case. `ml` (ADR 0135) sits on an internal network the
@@ -54,6 +54,7 @@ export const DISCOVERY_BLOCKED_HOSTNAMES: readonly string[] = [
   "web",
   "sim",
   "modbus-sim",
+  "bacnet-sim",
   "ingest",
   "prometheus",
   "loki",
