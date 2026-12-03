@@ -731,9 +731,9 @@ the pinned tag `bacnet-stack-1.7.0`, as BACnet/IP device instance **1234**, plus
 a value driver in the same container (`infra/bacnet-sim/`, its README has the
 detail). It is a C build with a download from GitHub, so **CI never builds it**;
 the image is built here, locally, the first time you start the profile. The
-Dockerfile pins the tag and a SHA-256 of the source archive and stops if they
-differ (`infra/bacnet-sim/README.md` says how to compute the digest if the
-Dockerfile still carries the marker `OWED-COMPUTE-BEFORE-BUILD`).
+Dockerfile pins the source by tag and commit hash (`03acade70f45…`, owner ruling
+P10 amended 2026-12-03) and stops the build if the fetched tag resolves to any
+other commit.
 
 It serves instance 1 of each of the nine object types the adapter reads, with
 the stock profile `bacserv-demo` (version 1,

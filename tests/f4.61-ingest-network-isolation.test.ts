@@ -415,22 +415,33 @@ describe("F1.3 — the BACnet simulator service (ADR 0143 decision 17, plan PR 1
     expect(block()).toMatch(/^ {6}dockerfile: Dockerfile\s*$/m);
   });
 
-  it("the Dockerfile names the pinned tag and a SHA-256 and verifies the download against it", () => {
-    // B5 — ruling P10 (a): the image is not built in CI, so what it fetches is
-    // pinned here. The tag is `bacnet-stack-1.7.0`; the digest is a 64-hex
-    // value checked by `sha256sum -c` before the archive is unpacked. The one
-    // permitted non-hex value is the marker of a digest not yet computed (the
-    // agent proxy refused the GitHub archive URL when PR 10 was written): the
-    // build then fails closed at `sha256sum -c`.
-    // Comment lines are stripped, so prose about the check cannot satisfy it.
+  it("the Dockerfile pins the tag and the commit hash and fails unless the fetched commit equals it", () => {
+    // B5 — ruling P10 (a), amended by the owner 2026-12-03: the image is not
+    // built in CI, so what it fetches is pinned here, by tag AND by commit
+    // hash (not by a tarball digest). The tag is `bacnet-stack-1.7.0`, the
+    // commit `03acade7…`; the build fetches the tag shallowly and stops unless
+    // `FETCH_HEAD` resolves to that commit. Comment lines are stripped, so
+    // prose about the check cannot satisfy it.
     const text = dockerfile().replace(/^\s*#.*$/gm, "");
     expect(text).toMatch(/^ARG BACNET_STACK_TAG=bacnet-stack-1\.7\.0\s*$/m);
-    expect(text).toMatch(/^ARG BACNET_STACK_SHA256=(?:[0-9a-f]{64}|OWED-COMPUTE-BEFORE-BUILD)\s*$/m);
-    expect(text).toMatch(/echo "\$\{BACNET_STACK_SHA256\} {2}bacnet-stack\.tar\.gz" \| sha256sum -c -/);
+    expect(text).toMatch(/^ARG BACNET_STACK_COMMIT=03acade70f4586b4f9aacd77c13d63f6192a021c\s*$/m);
     expect(text).toMatch(
-      /https:\/\/github\.com\/bacnet-stack\/bacnet-stack\/archive\/refs\/tags\/\$\{BACNET_STACK_TAG\}\.tar\.gz/,
+      /git fetch --depth 1 https:\/\/github\.com\/bacnet-stack\/bacnet-stack "refs\/tags\/\$\{BACNET_STACK_TAG\}"/,
     );
-    expect(text).not.toMatch(/git clone/);
+    expect(text).toMatch(/test "\$\(git rev-parse 'FETCH_HEAD\^\{commit\}'\)" = "\$\{BACNET_STACK_COMMIT\}"/);
+    expect(text).toMatch(/git checkout --detach "\$\{BACNET_STACK_COMMIT\}"/);
+    expect(text).not.toMatch(/git clone|sha256sum|\.tar\.gz/);
+  });
+
+  it("git is installed in the build stage only", () => {
+    // B5b — the runtime image carries `bacserv`, `bacwpm` and the driver, no git.
+    const stages = dockerfile()
+      .replace(/^\s*#.*$/gm, "")
+      .split(/^FROM /m)
+      .filter((stage) => stage.trim() !== "");
+    expect(stages).toHaveLength(2);
+    expect(stages[0]).toMatch(/apt-get install[^\n]*\bgit\b|apt-get install[^\n]*\\\n[^\n]*\bgit\b/);
+    expect(stages[1]).not.toMatch(/\bgit\b/);
   });
 
   it("the Dockerfile builds `bacserv` and the one write tool, and copies the driver beside them", () => {

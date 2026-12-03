@@ -9,21 +9,16 @@ bind a demo RTU: `docs/local-setup.md`.
 
 **Local only.** It is a C build and a GitHub download, so CI never builds it
 (plan ruling P10 (a)); `tests/f4.61-ingest-network-isolation.test.ts` pins the
-tag, the SHA-256 and the compose shape by text, and nothing runs the image.
+tag, the commit hash and the compose shape by text, and nothing runs the image.
 
-## The digest (owed once)
+## The pin
 
-The Dockerfile verifies the downloaded archive with `sha256sum -c` against
-`BACNET_STACK_SHA256`. While that line carries the marker
-`OWED-COMPUTE-BEFORE-BUILD` the build stops there, on purpose. Compute the value
-once, on a machine that can reach GitHub, and replace the marker:
-
-```bash
-curl -fsSL https://github.com/bacnet-stack/bacnet-stack/archive/refs/tags/bacnet-stack-1.7.0.tar.gz | sha256sum
-```
-
-Never take a digest from a mirror or from a `git archive`: GitHub's tag archive
-is the artefact the Dockerfile downloads.
+The source is pinned by tag **and** commit hash (owner ruling P10 amended
+2026-12-03): the Dockerfile fetches `refs/tags/bacnet-stack-1.7.0` shallowly
+and stops the build unless `FETCH_HEAD` resolves to
+`03acade70f4586b4f9aacd77c13d63f6192a021c` (`ARG BACNET_STACK_COMMIT`), then
+checks that commit out. git is installed in the build stage only. To move to a
+new release, change both `ARG`s and the static test together.
 
 ## What `bacserv` serves (spike S5, 1.7.0)
 
