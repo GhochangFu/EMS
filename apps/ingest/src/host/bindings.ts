@@ -346,6 +346,11 @@ export type MqttConnectionResolver = (configRow: {
   credentialSource: "db" | "env";
 };
 
+/**
+ * What the planner is given. `PollHostLists` adds `MODBUS_TCP_HOSTS` and
+ * `BACNET_HOSTS`, parsed (ADR 0141 decision 22, ADR 0143 decision 10): an
+ * absent list dials nothing.
+ */
 export type PlanOptions = {
   /** Registry lookup. Passing it in keeps this module independent of `registry.ts`. */
   readonly lookup: (protocol: IngestProtocol) => IngestAdapterFactory | undefined;
@@ -370,7 +375,7 @@ export type PlanOptions = {
    * set — fail closed: no `tls: false` RTU is served.
    */
   readonly mqttPlaintextHosts?: ReadonlySet<string>;
-} & PollHostLists; // `MODBUS_TCP_HOSTS`, `BACNET_HOSTS` (ADR 0141 decision 22, ADR 0143 decision 10): absent dials nothing.
+} & PollHostLists;
 
 /**
  * The identity of one supervised endpoint: `(protocol, endpointKey)`.
@@ -400,12 +405,26 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+/**
+ * The connection keys every RTU on one endpoint must agree on. One socket, one
+ * set of request settings: Modbus's (F1.2) and BACnet's (F1.3, owner ruling
+ * 2026-12-03). A key a protocol lacks is absent on both sides, so it agrees.
+ */
+const SAME_CONNECTION_KEYS = [
+  "host",
+  "port",
+  "tls",
+  "timeoutMs",
+  "interRequestDelayMs",
+  "retries",
+  "covLifetimeSeconds",
+] as const;
+
 /** Whether two parsed connection configs dial the same broker the same way (F4.326 review M1). */
 function sameConnection(a: unknown, b: unknown): boolean {
   const x = asRecord(a);
   const y = asRecord(b);
-  // F1.2: a Modbus gateway's request settings are one per socket, so they must agree too; F1.3 the same for BACnet.
-  return ["host", "port", "tls", "timeoutMs", "interRequestDelayMs", "retries", "covLifetimeSeconds"].every((key) => x[key] === y[key]);
+  return SAME_CONNECTION_KEYS.every((key) => x[key] === y[key]);
 }
 
 /**

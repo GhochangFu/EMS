@@ -88,12 +88,31 @@ export function assertAnEdgeServedBacnetRtuIsNotChecked(): void {
   expect(result.edgeServed.size).toBe(1);
 }
 
-/** H5 — one socket, one set of request settings: a second RTU with other retries is skipped by name. */
+/**
+ * H5 — one socket, one set of request settings (owner ruling 2026-12-03): a
+ * second RTU with other `retries`, or another `covLifetimeSeconds`, is skipped
+ * by name; one with the same settings shares the endpoint.
+ */
 export function assertDifferentBacnetSettingsOnOneEndpointConflict(): void {
-  const other = row({ ...bacnetRow("10.0.1.5", { retries: 3 }), rtu_id: "rtu-other", rtu_code: "B-other" });
-  const result = plan([bacnetRow("10.0.1.5"), other], { bacnet: "10.0.1.5" });
+  for (const extra of [{ retries: 3 }, { covLifetimeSeconds: 600 }]) {
+    const other = row({ ...bacnetRow("10.0.1.5", extra), rtu_id: "rtu-other", rtu_code: "B-other" });
+    const result = plan([bacnetRow("10.0.1.5"), other], { bacnet: "10.0.1.5" });
+    expect(result.endpoints, JSON.stringify(extra)).toHaveLength(1);
+    expect(result.skipped, JSON.stringify(extra)).toEqual([
+      { rtuId: "rtu-other", rtuCode: "B-other", reason: "endpoint-config-conflict", detail: "bacnet://10.0.1.5:47808" },
+    ]);
+  }
+  const same = row({ ...bacnetRow("10.0.1.5", { retries: 1 }), rtu_id: "rtu-same", rtu_code: "B-same" });
+  const shared = plan([bacnetRow("10.0.1.5", { retries: 1 }), same], { bacnet: "10.0.1.5" });
+  expect(shared.skipped).toEqual([]);
+  expect(shared.endpoints[0]?.bindings.map((b) => b.deviceKey)).toEqual(["B-10.0.1.5", "B-same"]);
+}
+
+/** H6 — the BACnet keys change nothing for Modbus: two RTUs on one gateway with the same settings share it. */
+export function assertTwoModbusRowsOnOneGatewayAreUnaffected(): void {
+  const second = row({ ...modbusRow("10.0.0.6"), rtu_id: "rtu-m-2", rtu_code: "M-2" });
+  const result = plan([modbusRow("10.0.0.6"), second], { modbus: "10.0.0.6" });
+  expect(result.skipped).toEqual([]);
   expect(result.endpoints).toHaveLength(1);
-  expect(result.skipped).toEqual([
-    { rtuId: "rtu-other", rtuCode: "B-other", reason: "endpoint-config-conflict", detail: "bacnet://10.0.1.5:47808" },
-  ]);
+  expect(result.endpoints[0]?.bindings.map((b) => b.deviceKey)).toEqual(["M-10.0.0.6", "M-2"]);
 }
