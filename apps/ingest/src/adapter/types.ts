@@ -97,6 +97,26 @@ export type PollIngestAdapter<TConfig, TDevice> = IngestAdapterBase<TConfig, TDe
 };
 
 /**
+ * Push and poll in one adapter (ADR 0016 Amendment 11 (a), `F1.3`).
+ *
+ * BACnet COV and OPC-UA subscriptions need both halves: values arrive by push,
+ * and points must be read and subscriptions renewed on a timer the host owns
+ * (§5 rule 4). Both halves are required, so a hybrid adapter cannot
+ * half-implement either. `subscribe` should only attach the sink and resolve
+ * at once: the host awaits it with no timeout and starts the poll loop after
+ * it. Everything periodic the adapter does runs inside `poll()`.
+ */
+export type HybridIngestAdapter<TConfig, TDevice> = IngestAdapterBase<TConfig, TDevice> & {
+  readonly mode: "hybrid";
+  /** The last fallback for the poll interval, as for a poll adapter (Amendment 10 (a)). */
+  readonly defaultPollIntervalMs: number;
+  /** Attaches the sink. Nothing may be emitted before it is called or after `disconnect()` (§5 rule 8). */
+  subscribe(emit: (samples: readonly SourceSample[]) => void): Promise<void>;
+  /** One complete read cycle across every binding. The host guarantees no overlap. */
+  poll(): Promise<readonly SourceSample[]>;
+};
+
+/**
  * A discriminated union, not a flat type with optional halves.
  *
  * ADR 0016's Options B3 rejects the flat shape explicitly: the discriminant is
@@ -107,7 +127,8 @@ export type PollIngestAdapter<TConfig, TDevice> = IngestAdapterBase<TConfig, TDe
  */
 export type IngestAdapter<TConfig = unknown, TDevice = unknown> =
   | PushIngestAdapter<TConfig, TDevice>
-  | PollIngestAdapter<TConfig, TDevice>;
+  | PollIngestAdapter<TConfig, TDevice>
+  | HybridIngestAdapter<TConfig, TDevice>;
 
 /** What an adapter module default-exports; the host builds one instance per endpoint. */
 export type IngestAdapterFactory<TConfig = unknown, TDevice = unknown> = {

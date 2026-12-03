@@ -13,10 +13,12 @@ import { typeLevelFixtures } from "./types.spec.js";
  * proven constructible rather than merely type-checked.
  */
 describe("ingest adapter contract (ADR 0016 §1)", () => {
-  it("admits a complete push adapter and a complete poll adapter", () => {
-    const [push, poll] = typeLevelFixtures.adapters;
+  it("admits a complete push, poll and hybrid adapter", () => {
+    const [push, poll, hybrid] = typeLevelFixtures.adapters;
     expect(push.mode).toBe("push");
     expect(poll.mode).toBe("poll");
+    // ADR 0016 Amendment 11 (a): the third member of the union.
+    expect(hybrid.mode).toBe("hybrid");
   });
 
   it("carries the factory members the fan-out must implement", () => {

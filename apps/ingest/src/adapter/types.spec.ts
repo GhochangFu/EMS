@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type {
+  HybridIngestAdapter,
   IngestAdapter,
   IngestAdapterFactory,
   PollIngestAdapter,
@@ -43,7 +44,19 @@ const poll: PollIngestAdapter<unknown, unknown> = {
   poll: async () => [],
 };
 
-const adapters: IngestAdapter[] = [push, poll];
+// ---- and a complete hybrid adapter (ADR 0016 Amendment 11 (a)) -----------
+
+const hybrid: HybridIngestAdapter<unknown, unknown> = {
+  mode: "hybrid",
+  connect: async () => undefined,
+  disconnect: async () => undefined,
+  health: noopHealth,
+  defaultPollIntervalMs: 60_000,
+  subscribe: async () => undefined,
+  poll: async () => [],
+};
+
+const adapters: IngestAdapter[] = [push, poll, hybrid];
 
 // ---- but not a push adapter missing its half ------------------------------
 
@@ -62,6 +75,39 @@ const pollWithoutPoll: PollIngestAdapter<unknown, unknown> = {
   connect: async () => undefined,
   disconnect: async () => undefined,
   health: noopHealth,
+};
+
+// Amendment 11 (a): both halves are required, so a hybrid adapter cannot
+// half-implement either — the same reason §B3 made each mode a literal.
+
+// @ts-expect-error `mode: "hybrid"` without `poll` must not compile.
+const hybridWithoutPoll: HybridIngestAdapter<unknown, unknown> = {
+  mode: "hybrid",
+  connect: async () => undefined,
+  disconnect: async () => undefined,
+  health: noopHealth,
+  defaultPollIntervalMs: 60_000,
+  subscribe: async () => undefined,
+};
+
+// @ts-expect-error `mode: "hybrid"` without `subscribe` must not compile.
+const hybridWithoutSubscribe: HybridIngestAdapter<unknown, unknown> = {
+  mode: "hybrid",
+  connect: async () => undefined,
+  disconnect: async () => undefined,
+  health: noopHealth,
+  defaultPollIntervalMs: 60_000,
+  poll: async () => [],
+};
+
+// @ts-expect-error `mode: "hybrid"` without `defaultPollIntervalMs` must not compile.
+const hybridWithoutInterval: HybridIngestAdapter<unknown, unknown> = {
+  mode: "hybrid",
+  connect: async () => undefined,
+  disconnect: async () => undefined,
+  health: noopHealth,
+  subscribe: async () => undefined,
+  poll: async () => [],
 };
 
 // ---- and not a factory missing what the fan-out must implement ------------
@@ -148,6 +194,9 @@ export const typeLevelFixtures = {
   factory,
   pushWithoutSubscribe,
   pollWithoutPoll,
+  hybridWithoutPoll,
+  hybridWithoutSubscribe,
+  hybridWithoutInterval,
   factoryWithoutEndpointKey,
   factoryWithoutSchemas,
   factoryWithDefaultedSchema,
