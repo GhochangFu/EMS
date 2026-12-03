@@ -2,17 +2,17 @@
 
 ## Status
 
-**Proposed — 2026-12-03. All questions ruled the same day** (owner, in
-chat, asked one at a time; see *Rulings*). Eleven of the twelve original
-questions went as recommended; Q3 changed the draft (COV in v1), which
-brought ADR 0016 Amendment 11 (a `hybrid` adapter mode, Q3a). The review of
-the drafted record raised two more questions, R1 and R2, ruled the same day
-as recommended. Acceptance of this record and of that
-amendment is still the owner's. Nothing is built until both are accepted and
-a step-3 plan is approved. Lines marked *(drafter)* are drafter calls the plan may refine.
+**Accepted — 2026-12-03** (owner, in chat: "Accept ADR 0143 and ADR 0016
+Amendment 11"; proposed the same day). All questions were ruled the same
+day (owner, in chat, asked one at a time; see *Rulings*). Eleven of the
+twelve original questions went as recommended; Q3 changed the draft (COV in
+v1), which brought ADR 0016 Amendment 11 (a `hybrid` adapter mode, Q3a),
+accepted with this record. The review of the drafted record raised two more
+questions, R1 and R2, ruled the same day as recommended. Nothing is built
+until a step-3 plan is approved. Lines marked *(drafter)* are drafter calls the plan may refine.
 
 Backlog row `F1.3` (Track A, Wave 1, P0, 10–12, depends on `F1.1` ✅). The
-row stays ⬜ while this record is proposed. Code citations are to `main` at
+row stays ⬜ until the plan is approved and the build starts. Code citations are to `main` at
 `df7d9cda`.
 
 **Promotes out of AGENTS.md §6** the BACnet line of "Real protocol adapters

@@ -1812,14 +1812,13 @@ Amendment 9, and the health endpoint's request shape.
 
 ## Amendment 11 — a `hybrid` mode: push and poll in one adapter (`F1.3`, 2026-12-03)
 
-**Status:** Proposed 2026-12-03. The owner ruled
+**Status:** Accepted 2026-12-03 (owner, in chat: "Accept ADR 0143 and ADR
+0016 Amendment 11"; proposed the same day). The owner ruled
 [ADR 0143](./0143-bacnet-ip-read-adapter.md) Q3 "COV in v1, poll as the
 fallback" and Q3a "a new `hybrid` mode" on 2026-12-03, asked one at a time,
 and R1 (every poll reads every point) after the review the same day. This
 amendment changes the frozen interface (`IngestAdapter`, which Amendment 10
-left unchanged), so it is the owner's to accept before any code that uses
-it. On acceptance this line becomes "Accepted <date> (owner, in chat: …)",
-as Amendment 10's did. Lines marked *(drafter)* are drafter calls the plan
+left unchanged). Lines marked *(drafter)* are drafter calls the plan
 may refine.
 
 **Why.** §B3 made the mode an explicit discriminant — `"push"` with
