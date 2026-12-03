@@ -56,6 +56,8 @@ export class FakeBacnet {
   /** When set, the wildcard Device read returns this instead of the instance. */
   identityResult: BacnetReadResult | null = null;
   covAnswers = new Map<string, BacnetAckResult>();
+  /** When set, how many more requests of any kind the device answers before it falls silent. */
+  answersLeft: number | null = null;
   cancelHangs = false;
   openFails = false;
   /** Runs inside each ReadPropertyMultiple, before it answers. */
@@ -115,8 +117,16 @@ export class FakeBacnet {
     };
   }
 
+  /** Spends one of `answersLeft`; true once none is left. */
+  private spent(): boolean {
+    if (this.answersLeft === null) return false;
+    if (this.answersLeft <= 0) return true;
+    this.answersLeft -= 1;
+    return false;
+  }
+
   private link(): BacnetLink {
-    const quiet = (keys: string[]) => this.silent || keys.some((k) => this.silentObjects.has(k));
+    const quiet = (keys: string[]) => this.spent() || this.silent || keys.some((k) => this.silentObjects.has(k));
     return {
       address: ADDRESS,
       readPropertyMultiple: async (objects) => {
@@ -138,7 +148,7 @@ export class FakeBacnet {
       readProperty: async (object, property) => {
         if (object.objectType === "device") {
           this.calls.push({ op: "identity" });
-          if (this.silent) return { kind: "timeout" };
+          if (this.spent() || this.silent) return { kind: "timeout" };
           if (this.identityResult !== null) return this.identityResult;
           return { kind: "value", datum: { kind: "object", objectType: "device", objectInstance: this.identityInstance } };
         }
@@ -316,18 +326,18 @@ export async function assertStatusFlagsDecideQuality(): Promise<void> {
   await adapter.disconnect();
 }
 
-/** B4 — a property error, or a timeout, fails only its own point. */
+/** B4 — a property error fails only its own point; a timeout fails its point and the rest of the poll (review). */
 export async function assertAPropertyErrorOrATimeoutFailsOnlyItsPoint(): Promise<void> {
   const fake = new FakeBacnet();
   seed(fake, 1);
   fake.objects.delete("analog-value:2"); // the device answers press with a property error (spike S3)
   const { adapter } = await connected(fake, [binding("D", deviceOf(1))]);
   expect(byKey(await adapter.poll())).toEqual({ "D/flow": 0, "D/press": "bad", "D/temp": 21.5 });
-  // ReadProperty, after a reason 9: one point timing out leaves the others good.
+  // ReadProperty, after a reason 9: a point timing out ends the device's poll (review SHOULD-FIX 1).
   seed(fake, 1);
   fake.rpmQueue.push({ kind: "reject-or-abort", reason: 9 });
   fake.silentObjects.add("analog-value:2");
-  expect(byKey(await adapter.poll())).toEqual({ "D/flow": 0, "D/press": "bad", "D/temp": 21.5 });
+  expect(byKey(await adapter.poll())).toEqual({ "D/flow": 0, "D/press": "bad", "D/temp": "bad" });
   expect(adapter.health().state).toBe("connected");
   await adapter.disconnect();
 }
@@ -544,6 +554,48 @@ export async function assertAnUnconfirmedIdentityMarksPointsBad(): Promise<void>
     expect(lines.some((l) => l.includes("bacnet device identity confirmed")), reason).toBe(true);
     await adapter.disconnect();
   }
+}
+
+/**
+ * B17 — review SHOULD-FIX 1, the poll's time bound: after a device's first
+ * timeout in a poll (a read or a SubscribeCOV), its remaining points are bad
+ * and its remaining subscriptions wait for the next poll. A device that
+ * answers one read and falls silent costs one further request, not one per point.
+ */
+export async function assertTheFirstTimeoutEndsTheDevicesPoll(): Promise<void> {
+  const fake = new FakeBacnet();
+  seed(fake, 1);
+  fake.rpmQueue.push({ kind: "reject-or-abort", reason: 9 }); // ReadProperty: two requests per point
+  const { adapter } = await connected(fake, [binding("D", deviceOf(1))]);
+  expect(byKey(await adapter.poll())).toEqual({ "D/flow": 0, "D/press": 36.5, "D/temp": 21.5 });
+  const before = fake.calls.length;
+  fake.answersLeft = 1; // flow's present-value, then nothing
+  expect(byKey(await adapter.poll())).toEqual({ "D/flow": "bad", "D/press": "bad", "D/temp": "bad" });
+  expect(fake.calls.length - before).toBe(2);
+  await adapter.disconnect();
+
+  // A SubscribeCOV timeout: one subscribe per poll, the others still due and tried again.
+  const cov = new FakeBacnet();
+  seed(cov, 1);
+  cov.covAnswers.set("analog-value:1", { kind: "timeout" });
+  const clock = { at: 0 };
+  const second = await connected(cov, [binding("D", deviceOf(1))], { clock });
+  for (let poll = 1; poll <= 3; poll += 1) {
+    expect(byKey(await second.adapter.poll())).toEqual({ "D/flow": 0, "D/press": 36.5, "D/temp": 21.5 });
+    expect(cov.ops("subscribe"), `poll ${poll}`).toHaveLength(poll);
+    clock.at += 60_000;
+  }
+  cov.covAnswers.delete("analog-value:1");
+  await second.adapter.poll();
+  expect(cov.ops("subscribe").map((c) => (c.op === "subscribe" ? c.object : ""))).toEqual([
+    "analog-value:1",
+    "analog-value:1",
+    "analog-value:1",
+    "analog-value:1",
+    "analog-value:2",
+    "analog-value:3",
+  ]);
+  await second.adapter.disconnect();
 }
 
 /** B13 — the lifetime follows the measured interval; above 1,200 s nothing is subscribed. */

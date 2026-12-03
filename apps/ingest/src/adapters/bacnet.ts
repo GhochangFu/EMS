@@ -107,6 +107,15 @@ function answered(result: BacnetReadMultipleResult | BacnetReadResult | BacnetAc
   return result.kind !== "timeout" && result.kind !== "failed" && result.kind !== "closed";
 }
 
+/**
+ * Whether a result is silence: no reply in time, or a request that never left.
+ * The first one ends the device's poll (review SHOULD-FIX 1): every request
+ * after it would wait out its own timeout, one per point, inside one poll.
+ */
+function silence(result: { readonly kind: string } | undefined): boolean {
+  return result?.kind === "timeout" || result?.kind === "failed";
+}
+
 /** Fixed words for a failed request: never a value, a host or a byte. */
 function reasonOf(failure: BacnetFailure): string {
   switch (failure.kind) {
@@ -258,6 +267,8 @@ export function createBacnetAdapter(
     let heard = false;
     /** A reply to a read: what SubscribeCOV waits for (decision 4). */
     let readsAnswered = false;
+    /** A request of this poll timed out or failed: the device's poll ends there (review SHOULD-FIX 1). */
+    let silent = false;
 
     if (device.identity !== "matched" || device.points.length === 0) {
       const identity = await checkIdentity(l, device);
@@ -281,8 +292,9 @@ export function createBacnetAdapter(
         readsAnswered ||= single.answered;
         heard ||= single.answered;
         failure = single.failure ?? failure;
-        if (!readsAnswered) {
-          // Silent from the first request of this poll: the rest would time out too.
+        if (silence(single.failure)) {
+          // Silent: the rest would time out too. Bad for this poll, asked again next poll.
+          silent = true;
           samples.push(...bad(device.deviceKey, pending));
           pending = [];
         }
@@ -310,7 +322,8 @@ export function createBacnetAdapter(
       }
       failure = result;
       samples.push(...bad(device.deviceKey, chunk));
-      if (!readsAnswered) {
+      if (silence(result)) {
+        silent = true;
         samples.push(...bad(device.deviceKey, pending));
         pending = [];
       }
@@ -322,9 +335,10 @@ export function createBacnetAdapter(
       logFailure(device, reasonOf(failure));
     }
 
-    // Subscriptions: after the reads, and only for a device that answered them (decision 4).
+    // Subscriptions: after the reads, and only for a device that answered them (decision 4)
+    // without falling silent. The first silent SubscribeCOV ends them: the rest stay due.
     const lifetime = bacnetCovLifetimeSeconds(intervalMs, config.covLifetimeSeconds);
-    if (readsAnswered && lifetime !== null && cov !== undefined) {
+    if (readsAnswered && !silent && lifetime !== null && cov !== undefined) {
       for (const entry of cov.due(device.deviceKey, intervalMs)) {
         const sentAt = now();
         const result = await l.subscribeCov(refOf(entry.point), entry.processId, lifetime);
@@ -340,6 +354,7 @@ export function createBacnetAdapter(
             reason: outcome === "no-space" ? "no-space" : reasonOf(result as BacnetFailure),
           });
         }
+        if (silence(result)) break;
       }
     }
     return { samples, answered: heard };

@@ -8,6 +8,7 @@ import {
   assertALostSocketOrFailedOpenIsReported,
   assertAllSilentRejectsEvenWithANotification,
   assertAnUnconfirmedIdentityMarksPointsBad,
+  assertTheFirstTimeoutEndsTheDevicesPoll,
   assertAPropertyErrorOrATimeoutFailsOnlyItsPoint,
   assertARefusalChangesTheReadModeInThePoll,
   assertCovRefusalsAreJudgedByCode,
@@ -42,7 +43,7 @@ describe("bacnet adapter (F1.3, plan T6.4)", () => {
   it("B3 fault and out-of-service are bad; in-alarm and overridden are not", async () => {
     await assertStatusFlagsDecideQuality();
   });
-  it("B4 a property error or a timeout fails only its point", async () => {
+  it("B4 a property error fails only its point; a timeout ends the device's poll", async () => {
     await assertAPropertyErrorOrATimeoutFailsOnlyItsPoint();
   });
   it("B5 every device silent rejects, also with a notification in the poll", async () => {
@@ -71,6 +72,9 @@ describe("bacnet adapter (F1.3, plan T6.4)", () => {
   });
   it("B16 any identity answer but a match marks the points bad (owner ruling 2026-12-03)", async () => {
     await assertAnUnconfirmedIdentityMarksPointsBad();
+  });
+  it("B17 the first timeout ends the device's poll (review: poll time bound)", async () => {
+    await assertTheFirstTimeoutEndsTheDevicesPoll();
   });
   it("B13 the lifetime follows the measured interval", async () => {
     await assertTheLifetimeFollowsTheMeasuredInterval();
