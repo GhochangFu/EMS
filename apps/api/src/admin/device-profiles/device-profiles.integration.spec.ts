@@ -542,6 +542,7 @@ export async function assertABacnetProfileIsIsolated(ctx: DeviceProfileFixtures)
     () => ctx.svc.saveVersion(ctx.adminB, a.id, bacnetSaveBody(1)),
     () => ctx.svc.copy(ctx.adminB, a.id, { code: code(ctx, "i10-stolen") }),
     () => ctx.svc.create(ctx.adminB, bacnetCreateBody(ctx, ctx.orgA, "i10-intrude")),
+    () => ctx.svc.importStock(ctx.adminB, ctx.stock.bacnet.code, { organizationId: ctx.orgA }),
   ]) {
     expect(await rejection(run())).toBeInstanceOf(NotFoundException);
   }

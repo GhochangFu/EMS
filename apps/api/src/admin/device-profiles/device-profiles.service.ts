@@ -69,8 +69,8 @@ export function tagStockProfiles(
   bacnet: readonly BacnetDeviceProfile[],
 ): readonly StockDeviceProfile[] {
   const tagged: StockDeviceProfile[] = [
-    ...modbus.map((entry) => ({ protocol: "modbus_tcp" as const, ...entry })),
-    ...bacnet.map((entry) => ({ protocol: "bacnet" as const, ...entry })),
+    ...modbus.map((entry) => ({ ...entry, protocol: "modbus_tcp" as const })),
+    ...bacnet.map((entry) => ({ ...entry, protocol: "bacnet" as const })),
   ];
   const codes = new Set<string>();
   for (const entry of tagged) {
