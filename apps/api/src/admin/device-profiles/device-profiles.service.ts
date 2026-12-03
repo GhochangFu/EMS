@@ -20,10 +20,15 @@ import {
   saveDeviceProfileVersionBodySchema,
 } from "@bms/shared";
 import type {
+  BacnetDeviceProfile,
+  BacnetDeviceProfileDto,
+  BacnetPoint,
   DeviceProfile,
   DeviceProfileDto,
   DeviceProfileList,
+  DeviceProfileProtocol,
   JwtPayload,
+  ModbusDeviceProfileDto,
   ModbusRegister,
   StockDeviceProfileList,
 } from "@bms/shared";
@@ -35,15 +40,47 @@ import { constraintOf, translateConstraintErrors } from "../../database/translat
 import { MasterDataAuditService } from "../master-data-audit.service";
 
 /**
- * `F1.2` — the stock Modbus profiles, injected so a test can hand the service
- * a list the repository does not ship (the `asset-templates.tokens.ts`
- * reason): the peer-edit import property needs an entry, and the shipped list
- * is empty until plan PR 9. `admin.module.ts` provides `STOCK_MODBUS_PROFILES`.
+ * `F1.2` — the stock profiles, injected so a test can hand the service a list
+ * the repository does not ship (the `asset-templates.tokens.ts` reason): the
+ * peer-edit import property needs an entry. `admin.module.ts` provides
+ * `tagStockProfiles(STOCK_MODBUS_PROFILES, STOCK_BACNET_PROFILES)` (`F1.3`
+ * plan T7.2): both shipped lists, each entry tagged with its protocol.
  */
 export const STOCK_DEVICE_PROFILES_TOKEN = Symbol("STOCK_DEVICE_PROFILES");
 
-/** The one protocol a profile has in v1 (the table's CHECK). */
-const PROTOCOL = "modbus_tcp";
+/**
+ * One shipped stock profile and the protocol it describes (`F1.3`, ADR 0143
+ * decision 14): a Modbus file of `device-profiles/modbus/` or a BACnet file of
+ * `device-profiles/bacnet/`, each already parsed by its own schema.
+ */
+export type StockDeviceProfile =
+  | ({ protocol: "modbus_tcp" } & DeviceProfile)
+  | ({ protocol: "bacnet" } & BacnetDeviceProfile);
+
+/**
+ * Both shipped lists as the stock token holds them, each entry tagged. The
+ * import route names a stock profile by code alone
+ * (`POST /admin/device-profiles/stock/:code/import`), so a code shipped twice
+ * (in one list, or under both protocols) is refused here, when the module is
+ * built, rather than resolved to whichever entry comes first.
+ */
+export function tagStockProfiles(
+  modbus: readonly DeviceProfile[],
+  bacnet: readonly BacnetDeviceProfile[],
+): readonly StockDeviceProfile[] {
+  const tagged: StockDeviceProfile[] = [
+    ...modbus.map((entry) => ({ ...entry, protocol: "modbus_tcp" as const })),
+    ...bacnet.map((entry) => ({ ...entry, protocol: "bacnet" as const })),
+  ];
+  const codes = new Set<string>();
+  for (const entry of tagged) {
+    if (codes.has(entry.code)) {
+      throw new Error(`F1.3: the stock device profile "${entry.code}" is shipped twice; a stock code names one profile`);
+    }
+    codes.add(entry.code);
+  }
+  return tagged;
+}
 
 export const WRITE_ROLE_MESSAGE =
   "Device profiles are written by the global admin or an organization admin of the profile's organization";
@@ -61,6 +98,8 @@ export function importRaceMessage(code: string): string {
 }
 export const STALE_BASE_MESSAGE =
   "This profile has a newer version than the one you edited; reload it and make your change again";
+/** The 400 for a save naming another protocol than the row's: a profile never changes protocol (ADR 0143 decision 13). */
+export const PROTOCOL_MISMATCH_MESSAGE = "A device profile keeps its protocol; a new version must name the same one";
 
 const idSchema = z.string().uuid();
 
@@ -68,7 +107,16 @@ type ProfileRow = typeof deviceProfiles.$inferSelect;
 
 /**
  * `F1.2` (ADR 0141 decisions 12–14, Amendment 2 (b); plan T5.2, C11) — an
- * organization's Modbus device profiles, `bms.device_profiles`.
+ * organization's device profiles, `bms.device_profiles`.
+ *
+ * **Protocol (`F1.3`, ADR 0143 decisions 12–13, plan T7.2, C18).** A row is
+ * Modbus TCP or BACnet. A create takes the body's protocol; a version, a copy
+ * and the version count read the row's; an import takes the stock entry's.
+ * The body's point list was parsed by that protocol's arm before any read. A
+ * save naming another protocol than the row's is a 400 after the row is read
+ * (and after the 404, so it says nothing of a row the caller may not reach).
+ * The same code may exist under both protocols, each versioned on its own:
+ * the unique key includes `protocol`, and so does every version lookup.
  *
  * **Append-only.** Every save is a new row at `max(version) + 1` and no row is
  * ever updated or deleted (P2): the table grants `bms_tenant` SELECT and
@@ -103,8 +151,8 @@ type ProfileRow = typeof deviceProfiles.$inferSelect;
  * organization's row of the same code (`asset-templates-stock.service.ts`).
  *
  * **Audit (§9.6).** Every write audits on its own transaction with the
- * organization id, the code, the version and the register count — never the
- * register list.
+ * organization id, the protocol, the code, the version and the register
+ * count — never the register list.
  */
 @Injectable()
 export class DeviceProfilesAdminService {
@@ -113,7 +161,7 @@ export class DeviceProfilesAdminService {
     @Inject(FLEET_DRIZZLE) private readonly fleetDb: BmsDb,
     private readonly accessControl: AccessControlService,
     private readonly audit: MasterDataAuditService,
-    @Inject(STOCK_DEVICE_PROFILES_TOKEN) private readonly stock: readonly DeviceProfile[],
+    @Inject(STOCK_DEVICE_PROFILES_TOKEN) private readonly stock: readonly StockDeviceProfile[],
   ) {}
 
   /** Every version of every profile of one organization, by code, newest version first. */
@@ -149,6 +197,7 @@ export class DeviceProfilesAdminService {
     return this.insert(jwt, body.organizationId, {
       action: "master.device_profile.create",
       values: {
+        protocol: body.protocol,
         code: body.code,
         version: 1,
         vendor: body.vendor,
@@ -180,7 +229,11 @@ export class DeviceProfilesAdminService {
       action: "master.device_profile.save_version",
       values: async (tx) => {
         const base = await readRow(tx, profileId);
-        const newest = await newestVersion(tx, organizationId, base.code);
+        // A profile never changes protocol; the body's list was parsed by its own protocol's arm.
+        if (body.protocol !== base.protocol) {
+          throw new BadRequestException(PROTOCOL_MISMATCH_MESSAGE);
+        }
+        const newest = await newestVersion(tx, organizationId, body.protocol, base.code);
         // The editor's base is `:id`'s own version, and that version is still the newest. A
         // `baseVersion` naming a newer row than the one opened is a 409 too: the edit was made
         // on `:id`, not on what `baseVersion` names.
@@ -188,6 +241,7 @@ export class DeviceProfilesAdminService {
           throw new ConflictException(STALE_BASE_MESSAGE);
         }
         return {
+          protocol: body.protocol,
           code: base.code,
           version: newest + 1,
           vendor: body.vendor,
@@ -219,13 +273,15 @@ export class DeviceProfilesAdminService {
         const from = await readRow(tx, profileId);
         copiedFrom = { code: from.code, version: from.version };
         return {
+          // The copy is the row's protocol and list, as stored (the shared schemas parsed it on write).
+          protocol: protocolOf(from),
           code: body.code,
           version: 1,
           vendor: from.vendor,
           model: from.model,
           source: from.source as DeviceProfile["source"],
           verified: false,
-          registers: from.registers as ModbusRegister[],
+          registers: from.registers as ModbusRegister[] | BacnetPoint[],
           stockCode: null,
           stockVersion: null,
           createdBy: userId,
@@ -261,8 +317,9 @@ export class DeviceProfilesAdminService {
     return this.insert(jwt, body.organizationId, {
       action: "master.device_profile.import",
       values: async (tx) => ({
+        protocol: entry.protocol,
         code: entry.code,
-        version: (await newestVersion(tx, body.organizationId, entry.code)) + 1,
+        version: (await newestVersion(tx, body.organizationId, entry.protocol, entry.code)) + 1,
         vendor: entry.vendor,
         model: entry.model,
         source: entry.source,
@@ -298,7 +355,7 @@ export class DeviceProfilesAdminService {
           const values = typeof write.values === "function" ? await write.values(tx) : write.values;
           const [inserted] = await tx
             .insert(deviceProfiles)
-            .values({ ...values, organizationId, protocol: PROTOCOL })
+            .values({ ...values, organizationId })
             .returning();
           if (!inserted) {
             throw new Error("F1.2: the device profile insert returned no row");
@@ -311,9 +368,10 @@ export class DeviceProfilesAdminService {
               entityType: "device_profile",
               entityId: inserted.id,
               organizationId,
-              // The code, version and count — never the register list (§9.6).
+              // The protocol, code, version and count — never the register list (§9.6).
               payload: {
                 ...extra,
+                protocol: inserted.protocol,
                 code: inserted.code,
                 version: inserted.version,
                 verified: inserted.verified,
@@ -372,15 +430,16 @@ export class DeviceProfilesAdminService {
   }
 }
 
-/** What a write supplies; the organization and the protocol are the service's. */
+/** What a write supplies; the organization is the service's. */
 type NewProfile = {
+  protocol: DeviceProfileProtocol;
   code: string;
   version: number;
   vendor: string;
   model: string;
   source: DeviceProfile["source"];
   verified: boolean;
-  registers: ModbusRegister[];
+  registers: ModbusRegister[] | BacnetPoint[];
   stockCode: string | null;
   stockVersion: number | null;
   createdBy: string;
@@ -394,39 +453,65 @@ async function readRow(tx: BmsTx, id: string): Promise<ProfileRow> {
   return row;
 }
 
-/** The newest version of `code` in the organization, `0` when it holds none. */
-async function newestVersion(tx: BmsTx, organizationId: string, code: string): Promise<number> {
+/** The newest version of `code` under `protocol` in the organization, `0` when it holds none. */
+async function newestVersion(
+  tx: BmsTx,
+  organizationId: string,
+  protocol: DeviceProfileProtocol,
+  code: string,
+): Promise<number> {
   const [row] = await tx
     .select({ newest: sql<number | null>`max(${deviceProfiles.version})` })
     .from(deviceProfiles)
     .where(
       and(
         eq(deviceProfiles.organizationId, organizationId),
-        eq(deviceProfiles.protocol, PROTOCOL),
+        eq(deviceProfiles.protocol, protocol),
         eq(deviceProfiles.code, code),
       ),
     );
   return Number(row?.newest ?? 0);
 }
 
-/** A row as the wire carries it. `source` and `registers` were parsed by the shared schemas before every write. */
+/**
+ * A row's protocol, narrowed. `device_profiles_protocol_check` (migration
+ * `0165`) admits exactly these two, so anything else is a schema the service
+ * was not built for, and a 500 rather than a row read as the wrong protocol.
+ */
+function protocolOf(row: ProfileRow): DeviceProfileProtocol {
+  if (row.protocol === "modbus_tcp" || row.protocol === "bacnet") {
+    return row.protocol;
+  }
+  throw new Error("F1.3: a device profile row carries a protocol this service does not know");
+}
+
+/**
+ * A row as the wire carries it, on its protocol's arm. `source` and
+ * `registers` were parsed by the shared schemas of the row's protocol before
+ * every write.
+ */
 export function toDeviceProfileDto(row: ProfileRow): DeviceProfileDto {
-  return {
+  const common = {
     id: row.id,
     organizationId: row.organizationId,
-    protocol: PROTOCOL,
     code: row.code,
     version: row.version,
     vendor: row.vendor,
     model: row.model,
     source: row.source as DeviceProfileDto["source"],
     verified: row.verified,
-    registers: row.registers as DeviceProfileDto["registers"],
     stockCode: row.stockCode,
     stockVersion: row.stockVersion,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
   };
+  const protocol = protocolOf(row);
+  switch (protocol) {
+    case "modbus_tcp":
+      return { protocol, ...common, registers: row.registers as ModbusDeviceProfileDto["registers"] };
+    case "bacnet":
+      return { protocol, ...common, registers: row.registers as BacnetDeviceProfileDto["registers"] };
+  }
 }
 
 function parseId(id: string): string {

@@ -10,7 +10,7 @@ import {
   modbusRegistersSchema,
 } from "@bms/shared";
 import type { ModbusRegister, ModbusTable, ModbusValueType, ModbusWordOrder } from "@bms/shared";
-import type { DeviceProfileDto } from "@bms/shared/contracts";
+import type { DeviceProfileDto, ModbusDeviceProfileDto } from "@bms/shared/contracts";
 
 import { useCreateDeviceProfile, useSaveDeviceProfileVersion } from "../../api/admin/device-profiles";
 import { ApiError } from "../../lib/api-error";
@@ -74,7 +74,7 @@ function emptyRow(): RowDraft {
   };
 }
 
-function rowOf(entry: DeviceProfileDto["registers"][number]): RowDraft {
+function rowOf(entry: ModbusDeviceProfileDto["registers"][number]): RowDraft {
   return {
     key: nextKey++,
     touched: false,
@@ -201,7 +201,11 @@ export function DeviceProfileEditor({ organizationId, base, onClose, onReload }:
     revision: base?.source.revision ?? "",
     pages: base?.source.pages ?? "",
   }));
-  const [rows, setRows] = useState<RowDraft[]>(() => (base ? base.registers.map(rowOf) : [emptyRow()]));
+  // F1.3 (plan T7.3): this editor is Modbus only until plan PR 8 adds the BACnet rows. A BACnet
+  // base opens with no rows, so Save stays refused here, and the API would refuse it anyway (400).
+  const [rows, setRows] = useState<RowDraft[]>(() =>
+    base === null ? [emptyRow()] : base.protocol === "modbus_tcp" ? base.registers.map(rowOf) : [],
+  );
   const [submitted, setSubmitted] = useState(false);
   const [failure, setFailure] = useState<{ stale: boolean; message: string } | null>(null);
 
@@ -241,6 +245,7 @@ export function DeviceProfileEditor({ organizationId, base, onClose, onReload }:
     setFailure(null);
     if (!fieldsValid || checked.registers === null) return;
     const common = {
+      protocol: "modbus_tcp" as const,
       vendor: fields.vendor.trim(),
       model: fields.model.trim(),
       source: { document: fields.document.trim(), revision: fields.revision.trim(), pages: fields.pages.trim() },

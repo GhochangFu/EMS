@@ -22,6 +22,12 @@ import { adminFetch } from "./client";
  * **There is no update and no delete.** Every save is a POST of a new version
  * (plan P2), so this module has no PATCH, PUT or DELETE and must not grow one:
  * the API has no such route and the table grants neither.
+ *
+ * **`protocol` (`F1.3`, plan T7.3, C18).** A create and a save body name the
+ * profile's protocol, and each response is parsed by the union of the Modbus
+ * and BACnet arms: `CreateDeviceProfileBody` and `SaveDeviceProfileVersionBody`
+ * require it, so a caller cannot leave it out, and the API answers 400 to a
+ * body without it (a cached bundle from before this change gets that 400).
  */
 
 const BASE = "/admin/device-profiles";

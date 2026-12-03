@@ -374,6 +374,8 @@ export const REQUEST_SCHEMAS: Record<string, ZodTypeAny> = {
   EdgeGatewaysAdminController_replaceRtus: putEdgeGatewayRtusBodySchema,
   EdgeGatewaysAdminController_update: updateEdgeGatewayBodySchema,
   // `F1.2` (ADR 0141 decisions 12-14): `getById` and `listStock` carry no body and no query.
+  // `F1.3` (ADR 0143 decision 12, plan C18): `create` and `saveVersion` are each a union
+  // discriminated on `protocol` (a Modbus arm and a BACnet arm); the document names both arms.
   DeviceProfilesAdminController_list: listDeviceProfilesQuerySchema,
   DeviceProfilesAdminController_create: createDeviceProfileBodySchema,
   DeviceProfilesAdminController_saveVersion: saveDeviceProfileVersionBodySchema,

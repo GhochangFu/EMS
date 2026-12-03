@@ -559,12 +559,21 @@ export const STRICTNESS_LEDGER: Record<string, LedgerEntry> = {
   // client would try — `version`, `verified`, `createdBy`, `stockCode` — are the server's (plan P2);
   // dropped at 201 they would read as a verified profile that is not. `source` is the manual's
   // three fields, and a register is ADR 0141 decision 7's closed shape (`modbusRegisterSchema`).
-  createDeviceProfileBodySchema: STRICT(CALLER_ERROR),
-  "createDeviceProfileBodySchema/source": STRICT(CALLER_ERROR),
-  "createDeviceProfileBodySchema/registers[]": STRICT(CALLER_ERROR),
-  saveDeviceProfileVersionBodySchema: STRICT(CALLER_ERROR),
-  "saveDeviceProfileVersionBodySchema/source": STRICT(CALLER_ERROR),
-  "saveDeviceProfileVersionBodySchema/registers[]": STRICT(CALLER_ERROR),
+  // `F1.3` (ADR 0143 decision 12, plan C18): both bodies became a union discriminated on
+  // `protocol`, `|0` the Modbus arm (F1.2's fields, unchanged) and `|1` the BACnet arm, strict on
+  // both for the same reason; a BACnet point is decision 7's closed shape (`bacnetPointSchema`), so
+  // a Modbus field on one is a 400 rather than a key dropped from a point the editor showed. Both
+  // arms share one `source` schema instance, which the walk meets (and this ledger decides) on `|0`.
+  "createDeviceProfileBodySchema|0": STRICT(CALLER_ERROR),
+  "createDeviceProfileBodySchema|0/source": STRICT(CALLER_ERROR),
+  "createDeviceProfileBodySchema|0/registers[]": STRICT(CALLER_ERROR),
+  "createDeviceProfileBodySchema|1": STRICT(CALLER_ERROR),
+  "createDeviceProfileBodySchema|1/registers[]": STRICT(CALLER_ERROR),
+  "saveDeviceProfileVersionBodySchema|0": STRICT(CALLER_ERROR),
+  "saveDeviceProfileVersionBodySchema|0/source": STRICT(CALLER_ERROR),
+  "saveDeviceProfileVersionBodySchema|0/registers[]": STRICT(CALLER_ERROR),
+  "saveDeviceProfileVersionBodySchema|1": STRICT(CALLER_ERROR),
+  "saveDeviceProfileVersionBodySchema|1/registers[]": STRICT(CALLER_ERROR),
   copyDeviceProfileBodySchema: STRICT(CALLER_ERROR),
   importStockDeviceProfileBodySchema: STRICT(CALLER_ERROR),
   // `F1.2` (ADR 0141 decision 15): the registers come from the profile row, so a `registers` or

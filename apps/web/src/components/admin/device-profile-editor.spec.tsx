@@ -96,7 +96,9 @@ export async function addsEditsAndRemovesARegisterRow(): Promise<void> {
   await user.click(screen.getByRole("button", { name: "Save new version" }));
   await waitFor(() => expect(writes(calls)).toHaveLength(1));
   const [save] = writes(calls) as [WireCall];
+  // F1.3 (plan T7.3, C18): the body names its protocol; the server refuses one without it.
   expect(save.body).toEqual({
+    protocol: "modbus_tcp",
     baseVersion: 3,
     vendor: BASE.vendor,
     model: BASE.model,
@@ -192,6 +194,7 @@ export async function aNewProfilePostsVersionOne(): Promise<void> {
   expect(create.method).toBe("POST");
   expect(create.path).toBe("/admin/device-profiles");
   expect(create.body).toEqual({
+    protocol: "modbus_tcp",
     organizationId: ORG_ID,
     code: "new_meter",
     vendor: "Acme",

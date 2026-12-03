@@ -1,18 +1,22 @@
 import { vi } from "vitest";
 
-import type { DeviceProfileDto, StockDeviceProfileDto } from "@bms/shared/contracts";
+import type { ModbusDeviceProfileDto, StockDeviceProfileDto } from "@bms/shared/contracts";
 
 /**
  * `F1.2` (plan T6.1) — fixtures and the wire stub the two device-profile specs
  * share: `device-profile-editor.spec.tsx` and `device-profiles-page.spec.tsx`.
  * Not a test itself; nothing in the app imports it.
+ *
+ * `F1.3` (plan T7.3): every row and stock entry carries `protocol`. These
+ * fixtures are the Modbus arm; the BACnet editor's fixtures arrive with it
+ * (plan PR 8).
  */
 
 /** The organization every fixture row belongs to. */
 export const ORG_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
 
-type Register = DeviceProfileDto["registers"][number];
+type Register = ModbusDeviceProfileDto["registers"][number];
 
 /** A holding-register `uint16` entry with the defaults filled, as a response carries it. */
 export function register(overrides: Partial<Register> & Pick<Register, "sourceKey" | "address">): Register {
@@ -27,10 +31,10 @@ export function register(overrides: Partial<Register> & Pick<Register, "sourceKe
   };
 }
 
-/** One unverified `bms.device_profiles` row of `ORG_ID`, as the API returns it. */
+/** One unverified Modbus `bms.device_profiles` row of `ORG_ID`, as the API returns it. */
 export function profile(
-  overrides: Partial<DeviceProfileDto> & Pick<DeviceProfileDto, "id" | "code" | "version">,
-): DeviceProfileDto {
+  overrides: Partial<ModbusDeviceProfileDto> & Pick<ModbusDeviceProfileDto, "id" | "code" | "version">,
+): ModbusDeviceProfileDto {
   return {
     organizationId: ORG_ID,
     protocol: "modbus_tcp",
@@ -47,9 +51,12 @@ export function profile(
   };
 }
 
-/** One verified stock profile, as `GET /admin/device-profiles/stock` returns it. */
-export function stockProfile(overrides: Partial<StockDeviceProfileDto> & Pick<StockDeviceProfileDto, "code">) {
+type ModbusStockDto = Extract<StockDeviceProfileDto, { protocol: "modbus_tcp" }>;
+
+/** One verified Modbus stock profile, as `GET /admin/device-profiles/stock` returns it. */
+export function stockProfile(overrides: Partial<ModbusStockDto> & Pick<ModbusStockDto, "code">) {
   return {
+    protocol: "modbus_tcp" as const,
     version: 1,
     vendor: "Stock Vendor",
     model: "ST-1",
@@ -57,7 +64,7 @@ export function stockProfile(overrides: Partial<StockDeviceProfileDto> & Pick<St
     verified: true,
     registers: [register({ sourceKey: "kwh_total", address: 0 })],
     ...overrides,
-  } satisfies StockDeviceProfileDto;
+  } satisfies ModbusStockDto;
 }
 
 /** One request as it left the client: the path after `/api/v1`, the method and the parsed body. */

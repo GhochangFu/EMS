@@ -3,6 +3,7 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, describe, it, vi } from "vitest";
 
 import {
+  aBacnetProfileIsNeverOffered,
   aRefusalShowsInlineAndStays,
   anEmptyIntervalSendsNull,
   noProfileSaysWhereToMakeOne,
@@ -40,5 +41,9 @@ describe("F1.2 — RtuModbusDialog", () => {
 
   it("R6 a stored timeout and delay are prefilled and sent back (review L2)", async () => {
     await storedTimeoutAndDelayAreSentBack();
+  });
+
+  it("R7 offers Modbus profiles only, never a BACnet one (F1.3 PR 7 review)", async () => {
+    await aBacnetProfileIsNeverOffered();
   });
 });

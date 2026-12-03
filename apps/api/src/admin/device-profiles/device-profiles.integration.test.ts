@@ -11,12 +11,18 @@ import { asRole } from "../../testing/role-urls";
 import { jwtFor, primeSeededSubjects, rememberSubject } from "../../testing/seeded-subjects";
 import { MasterDataAuditService } from "../master-data-audit.service";
 import {
+  assertABacnetProfileIsIsolated,
+  assertABacnetProfileThroughEveryRoute,
   assertALocationAdminReadsItsOrganization,
+  assertAModbusCreateIsUnchanged,
+  assertASaveCannotChangeTheProtocol,
   assertASaveIsANewRowAndAStaleSaveIs409,
   assertAnEditOrACopyResetsVerified,
   assertAnImportCopiesTheRepositoryNotAPeer,
   assertEveryWriteIsAudited,
+  assertOneCodeVersionsPerProtocol,
   assertOrganizationsAreIsolated,
+  assertTheBacnetPointBound,
   assertTheRegisterBound,
   assertTheUniqueKeySettlesEveryRace,
   fixtureStock,
@@ -192,5 +198,30 @@ describe.skipIf(!connectionString || !superuserConnectionString)("F1.2 — the d
 
   it("I7 audits every write with its organization, code, version and register count, never the registers", async () => {
     await assertEveryWriteIsAudited(ctx);
+  });
+
+  // F1.3 (ADR 0143 decision 12, plan T7.2) — the same routes dispatch on the row's protocol.
+  it("I8 creates, versions, copies and imports a BACnet profile, each row protocol bacnet", async () => {
+    await assertABacnetProfileThroughEveryRoute(ctx);
+  });
+
+  it("I9 refuses with 400 a save whose protocol differs from the row's, and writes nothing", async () => {
+    await assertASaveCannotChangeTheProtocol(ctx);
+  });
+
+  it("I10 gives organization B 404 on every route of A's BACnet profile", async () => {
+    await assertABacnetProfileIsIsolated(ctx);
+  });
+
+  it("I11 versions one code independently under each protocol", async () => {
+    await assertOneCodeVersionsPerProtocol(ctx);
+  });
+
+  it("I12 refuses 257 BACnet points with 400 and stores 256", async () => {
+    await assertTheBacnetPointBound(ctx);
+  });
+
+  it("I13 stores a Modbus create exactly as F1.2 did", async () => {
+    await assertAModbusCreateIsUnchanged(ctx);
   });
 });

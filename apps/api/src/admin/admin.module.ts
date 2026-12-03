@@ -1,6 +1,6 @@
 import { Module } from "@nestjs/common";
 
-import { STOCK_MODBUS_PROFILES } from "@bms/shared";
+import { STOCK_BACNET_PROFILES, STOCK_MODBUS_PROFILES } from "@bms/shared";
 
 import { CalcBackfillRunStore } from "../calc-backfill/calc-backfill-run-store";
 import { CalcModule } from "../calc/calc.module";
@@ -64,6 +64,7 @@ import { DeviceProfilesAdminController } from "./device-profiles/device-profiles
 import {
   DeviceProfilesAdminService,
   STOCK_DEVICE_PROFILES_TOKEN,
+  tagStockProfiles,
 } from "./device-profiles/device-profiles.service";
 import { AssetRolesAdminController } from "./vocabularies/asset-roles/asset-roles.controller";
 import { AssetRolesAdminService } from "./vocabularies/asset-roles/asset-roles.service";
@@ -223,7 +224,8 @@ import { WorkOrderSlaPoliciesAdminService } from "./work-order-sla-policies/work
     // F1.2 / ADR 0141 decision 14 — the stock list behind a token, the asset-template
     // catalog's reason: the integration suite hands the service a fixture list.
     DeviceProfilesAdminService,
-    { provide: STOCK_DEVICE_PROFILES_TOKEN, useValue: STOCK_MODBUS_PROFILES },
+    // F1.3 (plan T7.2) — both shipped lists, each entry tagged with its protocol.
+    { provide: STOCK_DEVICE_PROFILES_TOKEN, useValue: tagStockProfiles(STOCK_MODBUS_PROFILES, STOCK_BACNET_PROFILES) },
     CalcParametersAdminService,
     AssetRolesAdminService,
     LocationTypesVocabularyAdminService,
