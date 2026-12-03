@@ -5,7 +5,7 @@ import {
   INGEST_ON_TARGET_AMBIGUOUS,
   PROFILE_TARGET_AMBIGUOUS,
   TARGET_RTU_NOT_FOUND,
-  PROFILE_NEEDS_MODBUS_RTU,
+  PROFILE_NEEDS_POLL_RTU,
   PROFILE_NOT_FOUND,
   PROFILES_UNAVAILABLE,
 } from "./onboarding-chat-profile";
@@ -45,11 +45,28 @@ const MQTT = {
   rtuCode: "RTU-2",
 };
 
-/** Holds one profile, `pm5110` version 3, and records each code it was asked for. */
-function lookup(asked: string[] = []): DeviceProfileLookup {
-  return async (code) => {
+const BACNET_PROFILE_ID = "0b9c8d7e-6f50-4a1b-8c2d-3e4f5a6b7c8d";
+const BACNET = {
+  code: "AHU-1",
+  displayName: "AHU-1",
+  protocol: "bacnet" as const,
+  config: { host: "192.168.1.30", port: 47808, pollIntervalMs: 60000, device: { deviceInstance: 1234 } },
+  credentialsSet: false,
+  ingestEnabled: false,
+};
+
+/**
+ * Holds two profiles — Modbus `pm5110` version 3 and BACnet `ahu-demo` version 1 — each found only
+ * for its own protocol, and records each code it was asked for (and, in `protocols`, for which protocol).
+ */
+function lookup(asked: string[] = [], protocols: string[] = []): DeviceProfileLookup {
+  return async (code, protocol) => {
     asked.push(code);
-    return code === "pm5110" ? { id: PROFILE_ID, code: "pm5110", version: 3 } : null;
+    protocols.push(protocol);
+    if (protocol === "modbus_tcp" && code === "pm5110") {
+      return { id: PROFILE_ID, code: "pm5110", version: 3 };
+    }
+    return protocol === "bacnet" && code === "ahu-demo" ? { id: BACNET_PROFILE_ID, code: "ahu-demo", version: 1 } : null;
   };
 }
 
@@ -108,7 +125,7 @@ export async function assertAnUnknownCodeIsRefusedWithoutEcho(): Promise<void> {
 export async function assertAProfileTurnNeedsAModbusRtuAndALookup(): Promise<void> {
   const asked: string[] = [];
   const none = await turn("profile: pm5110", { location: PLACE, rtus: [MQTT] }, lookup(asked));
-  assert(none.assistantMessage.startsWith(`I did not change the draft. ${PROFILE_NEEDS_MODBUS_RTU}`), `got ${none.assistantMessage}`);
+  assert(none.assistantMessage.startsWith(`I did not change the draft. ${PROFILE_NEEDS_POLL_RTU}`), `got ${none.assistantMessage}`);
   assert(asked.length === 0, "nothing is looked up without a Modbus RTU");
   const early = await turn("profile: modbus-meter", {}, lookup(), "location");
   assert(early.draftPatch.location === undefined, `not read as a location name, got ${JSON.stringify(early.draftPatch)}`);
@@ -179,4 +196,46 @@ export async function assertIngestOnNeedsOneTarget(): Promise<void> {
   assert(single.draftPatch.rtus?.[1]?.ingestEnabled === true, `the one profiled RTU, got ${JSON.stringify(single.draftPatch)}`);
   const unprofiled = await turn("ingest on for RTU-1", mixed);
   assert(unprofiled.assistantMessage.startsWith(`I did not change the draft. ${INGEST_ON_NEEDS_PROFILE}`), `got ${unprofiled.assistantMessage}`);
+}
+
+/**
+ * CP8 — `F1.3` plan T11.2 (ADR 0143 decision 15): `profile: <code>` on a BACnet RTU looks the code
+ * up for BACnet, writes the profile's id, and says its points are copied; `ingest on` then applies.
+ */
+export async function assertAProfileTurnNamesABacnetProfile(): Promise<void> {
+  const asked: string[] = [];
+  const protocols: string[] = [];
+  const result = await turn("profile: ahu-demo", { location: PLACE, rtus: [MQTT, BACNET] }, lookup(asked, protocols));
+  assert(JSON.stringify(protocols) === JSON.stringify(["bacnet"]), `looked up for BACnet, got ${JSON.stringify(protocols)}`);
+  assert(config(result, 1).profileId === BACNET_PROFILE_ID, `profileId on RTU 1, got ${JSON.stringify(result.draftPatch)}`);
+  assert(
+    result.assistantMessage.startsWith(
+      "Device profile **ahu-demo** set on **'AHU-1'** as version 1; a newer version saved later is not picked up. Its points are copied at commit. Say **ingest on**",
+    ),
+    `got ${result.assistantMessage}`,
+  );
+  const bound = { ...BACNET, config: { ...BACNET.config, profileId: BACNET_PROFILE_ID } };
+  const on = await turn("ingest on", { location: PLACE, rtus: [MQTT, bound] });
+  assert(on.draftPatch.rtus?.[1]?.ingestEnabled === true, `ingest on for the BACnet RTU, got ${JSON.stringify(on.draftPatch)}`);
+}
+
+/**
+ * CP9 — the lookup follows the target's protocol: a Modbus profile code on a BACnet RTU is "not
+ * found" (and the reverse); with a Modbus and a BACnet RTU the bare turn is ambiguous, and
+ * `for <RTU code>` picks either. Every refusal names both protocols, never a typed value.
+ */
+export async function assertTheLookupFollowsTheTargetsProtocol(): Promise<void> {
+  const draft = { location: PLACE, rtus: [MODBUS, BACNET] } as OnboardingDraft;
+  const ambiguous = await turn("profile: ahu-demo", draft);
+  assert(ambiguous.assistantMessage.startsWith(`I did not change the draft. ${PROFILE_TARGET_AMBIGUOUS}`), `got ${ambiguous.assistantMessage}`);
+  const crossed = await turn("profile: pm5110 for AHU-1", draft);
+  assert(crossed.assistantMessage.startsWith(`I did not change the draft. ${PROFILE_NOT_FOUND}`), `got ${crossed.assistantMessage}`);
+  const reverse = await turn("profile: ahu-demo for RTU-1", draft);
+  assert(reverse.assistantMessage.startsWith(`I did not change the draft. ${PROFILE_NOT_FOUND}`), `got ${reverse.assistantMessage}`);
+  const picked = await turn("profile: ahu-demo for ahu-1", draft);
+  assert(config(picked, 1).profileId === BACNET_PROFILE_ID && config(picked, 0).profileId === undefined, `got ${JSON.stringify(picked.draftPatch)}`);
+  for (const sentence of [PROFILE_NEEDS_POLL_RTU, PROFILE_NOT_FOUND, PROFILE_TARGET_AMBIGUOUS, INGEST_ON_NEEDS_PROFILE, INGEST_ON_TARGET_AMBIGUOUS, TARGET_RTU_NOT_FOUND]) {
+    assert(sentence.includes("BACnet/IP") || sentence.includes("protocol"), `the sentence names BACnet: ${sentence}`);
+    assert(!sentence.includes("a Modbus TCP RTU only"), `no Modbus-only wording: ${sentence}`);
+  }
 }

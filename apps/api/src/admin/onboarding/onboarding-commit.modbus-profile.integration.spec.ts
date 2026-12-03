@@ -247,7 +247,7 @@ export async function assertACodeResolvesToTheOrganizationsNewestVersion(ctx: On
   await profile(ctx, ctx.orgA, "om7", 1);
   const newest = await profile(ctx, ctx.orgA, "om7", 2);
   const foreign = await profile(ctx, ctx.orgB, "om7b", 1);
-  const found = await newestDeviceProfilesByCode(ctx.tenantDb, ctx.orgA, [newest.code, foreign.code, "no-such-code", "not a code!"]);
+  const found = await newestDeviceProfilesByCode(ctx.tenantDb, ctx.orgA, "modbus_tcp", [newest.code, foreign.code, "no-such-code", "not a code!"]);
   expect([...found.entries()]).toEqual([[newest.code, { id: newest.id, code: newest.code, version: 2 }]]);
 }
 
@@ -263,7 +263,7 @@ export async function assertTheProfileReadsNameTheOrganization(ctx: OnboardingMo
   const { rows } = await ctx.observer.query("SELECT 1 FROM bms.device_profiles WHERE id = $1", [foreign.id]);
   expect(rows.length).toBe(1);
 
-  expect((await newestDeviceProfilesByCode(ctx.fleetDb, ctx.orgA, [foreign.code])).size).toBe(0);
+  expect((await newestDeviceProfilesByCode(ctx.fleetDb, ctx.orgA, "modbus_tcp", [foreign.code])).size).toBe(0);
   const rtu = {
     index: 0,
     code: "OM8",

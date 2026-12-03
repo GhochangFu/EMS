@@ -10,7 +10,7 @@ import {
   assertANamedProtocolAnswersItsActionLine,
   assertANonMqttDefaultConfigIsTheCatalogExample,
   assertAGuidedTurnReadsNothingOfTheOrganization,
-  assertAWiredBacnetRtuIsSentToTheRtusPage,
+  assertAWiredBacnetRtuIsOfferedTheProfileTurn,
   assertAWildcardTopicOnTheAddBranchAnswersTheWildcardSentence,
 } from "./onboarding-chat-rule-based.spec";
 
@@ -28,8 +28,8 @@ describe("the guided onboarding mode, as a module (F4.217)", () => {
     await assertANonMqttDefaultConfigIsTheCatalogExample();
   });
 
-  it("a wired BACnet RTU passes its draft schema and is sent to the RTUs page (F1.3 M15)", async () => {
-    await assertAWiredBacnetRtuIsSentToTheRtusPage();
+  it("a wired BACnet RTU passes its draft schema and is offered the profile turn (F1.3 M15, PR 11)", async () => {
+    await assertAWiredBacnetRtuIsOfferedTheProfileTurn();
   });
 
   it("a guided turn reads nothing of the organization (F3.26 review L4)", async () => {

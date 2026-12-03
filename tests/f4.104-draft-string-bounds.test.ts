@@ -421,7 +421,8 @@ const HEADER_ARRAYS: Readonly<Record<string, string>> = {
 // F4.304 (ADR 0108 Amendment 5 item 6): LOCATION gained `floor_area` and `floor_area_unit`,
 // both bounded elsewhere (below).
 // F1.2 plan PR 11 (ADR 0141 decision 23): RTUS gained `unit_id` and `profile_code`, both bounded elsewhere (below).
-const HEADER_COUNTS: Readonly<Record<string, number>> = { LOCATION: 10, RTUS: 11, ASSETS: 5 };
+// F1.3 plan T11.2 (ADR 0143 decision 15): RTUS gained `device_instance`, bounded in the poll-cells helper (below).
+const HEADER_COUNTS: Readonly<Record<string, number>> = { LOCATION: 10, RTUS: 12, ASSETS: 5 };
 
 /**
  * The one guard call that covers two columns, and must keep covering both.
@@ -512,12 +513,24 @@ const BOUNDED_ELSEWHERE: Readonly<Record<string, Readonly<Record<string, string>
   RTUS: {
     topic: "topic.length > MAX_RTU_TOPIC_CHARS",
     protocol: "onboardingProtocolSchema.safeParse(",
-    // F1.2 plan PR 11: one to three digits, then `Number.parseInt` — no cell text survives.
-    unit_id: "UNIT_ID_CELL.test(unitIdCell)",
-    // F1.2 plan PR 11: the profile code class (at most 64); the upload resolves it to an id.
-    profile_code: "deviceProfileCodeSchema.safeParse(profileCode)",
   },
   ASSETS: {},
+};
+
+/**
+ * `F1.3` plan T11.1 — the RTU columns whose checks moved, unchanged, from `parseRtus` to
+ * `parsePollCells` in {@link POLL_CELLS_REL}. Bounded elsewhere like the columns above, so the
+ * same rule holds: each mechanism is searched in that file with every comment removed, and
+ * `parseRtus` must still call the helper, or a deleted call would leave every check unreached.
+ */
+const POLL_CELLS_REL = "apps/api/src/admin/onboarding/onboarding-excel-poll-cells.ts";
+const BOUNDED_IN_POLL_CELLS: Readonly<Record<string, string>> = {
+  // F1.2 plan PR 11: one to three digits, then `Number.parseInt` — no cell text survives.
+  unit_id: "UNIT_ID_CELL.test(unitIdCell)",
+  // F1.2 plan PR 11: the profile code class (at most 64); the upload resolves it to an id.
+  profile_code: "deviceProfileCodeSchema.safeParse(profileCode)",
+  // F1.3 plan T11.2: one to seven digits, then `Number.parseInt` and the instance bound.
+  device_instance: "DEVICE_INSTANCE_CELL.test(cell)",
 };
 
 /** Columns no guard reads, each with the reason no cell text survives them. */
@@ -596,7 +609,10 @@ describe("F4.104 — every parsed workbook column is bounded or written down as 
       const bounded = (guarded.get(section) as string[]).flatMap(
         (column) => COMPOSITE_COLUMNS[column] ?? [column],
       );
-      const elsewhere = Object.keys(BOUNDED_ELSEWHERE[section] ?? {});
+      const elsewhere = [
+        ...Object.keys(BOUNDED_ELSEWHERE[section] ?? {}),
+        ...(section === "RTUS" ? Object.keys(BOUNDED_IN_POLL_CELLS) : []),
+      ];
       const exempt = Object.keys(EXEMPT_COLUMNS[section] ?? {});
       const covered = [...bounded, ...elsewhere, ...exempt];
 
@@ -646,6 +662,21 @@ describe("F4.104 — every parsed workbook column is bounded or written down as 
             "quoting the deleted expression does not hold this green",
         ).toBe(true);
       }
+    }
+  });
+
+  it("keeps the poll-protocol cells' checks in the helper `parseRtus` calls (F1.3 T11.1)", () => {
+    expect(
+      executableBodyOf(read(EXCEL_REL), "parseRtus").includes("parsePollCells("),
+      `${EXCEL_REL}: \`parseRtus\` no longer calls \`parsePollCells(\`, so the checks below are never reached`,
+    ).toBe(true);
+    const helper = withoutComments(read(POLL_CELLS_REL));
+    for (const [column, mechanism] of Object.entries(BOUNDED_IN_POLL_CELLS)) {
+      expect(
+        helper.includes(mechanism),
+        `${POLL_CELLS_REL}: \`${column}\` of RTUS is listed as bounded by \`${mechanism}\`; if that ` +
+          "check is gone the column is unbounded. Comments are removed before the search",
+      ).toBe(true);
     }
   });
 

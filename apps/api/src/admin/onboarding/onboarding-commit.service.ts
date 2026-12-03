@@ -47,12 +47,14 @@ import { AssetTemplateInstantiationService } from "../asset-templates/asset-temp
 import { AssetTemplatesStockService } from "../asset-templates/asset-templates-stock.service";
 import { plaintextRtusOf } from "./onboarding-commit-plaintext";
 import {
-  assertDraftModbusEndpoints,
+  assertDraftPollEndpoints,
+  boundProfilesAuditPayload,
+  type BoundProfileAudit,
   committedIngestEnabled,
-  draftModbusRtus,
-  modbusCommitConnection,
-  type ModbusCommitConnection,
-} from "./onboarding-commit-modbus";
+  draftPollRtus,
+  pollCommitConnection,
+  type PollCommitConnection,
+} from "./onboarding-commit-poll";
 import { draftRtuMqttTopic, metaTimezone, topicHolderMessage, unitOf } from "./onboarding-commit-values";
 import { translateCommitUniqueConflict } from "./onboarding-commit-conflict";
 import {
@@ -549,8 +551,8 @@ export class OnboardingCommitService {
       // resolving per asset. The connection-config disjunct
       // (`resolveTelemetrySource`'s second `||` arm) is reachable here — the
       // config row lands a few lines down, in this same iteration and `tx` —
-      // and, since F1.2 plan PR 11, decisive: a Modbus TCP RTU bound to a
-      // profile may be committed with ingest on, and its source type is
+      // and, since F1.2 plan PR 11, decisive: a Modbus TCP or (F1.3) BACnet/IP RTU
+      // bound to a profile may be committed with ingest on, and its source type is
       // `catalog`, so its connection row is what hands its assets to the
       // ingest host. Every other non-`mqtt` RTU is still committed with ingest
       // off (`committedIngestEnabled`). See the helper's docblock
@@ -573,22 +575,23 @@ export class OnboardingCommitService {
           throw new BadRequestException(topicHolderMessage(draftCode, holder.code, holder.active));
         }
       }
-      // F1.2 plan PR 11 (ADR 0141 decision 23, Amendment 2 (a)): every Modbus RTU of the draft,
-      // its endpoint locked and checked against other organizations before any RTU is inserted.
-      const modbusRtus = new Map(draftModbusRtus(draft).map((entry) => [entry.index, entry]));
-      await assertDraftModbusEndpoints(tx, this.fleetDb, session.organizationId, [...modbusRtus.values()]);
-      // The audit row's profile references: code and version per bound RTU, never a register.
-      const modbusProfiles: { rtuCode: string; profile: { code: string; version: number }; registerCount: number; ingestEnabled: boolean }[] = [];
+      // F1.2 plan PR 11 (ADR 0141 decision 23, Amendment 2 (a)), F1.3 T11.2 (ADR 0143 decision 11):
+      // every Modbus and BACnet RTU of the draft, its endpoint locked and checked against other
+      // organizations before any RTU is inserted.
+      const pollRtus = draftPollRtus(draft);
+      await assertDraftPollEndpoints(tx, this.fleetDb, session.organizationId, [...pollRtus.values()]);
+      // The audit row's profile references: code and version per bound RTU, never a register or point.
+      const boundProfiles: BoundProfileAudit[] = [];
       for (let i = 0; i < (draft.rtus ?? []).length; i++) {
         const rtuDraft = draft.rtus![i];
-        // F1.2 plan PR 11: a Modbus RTU stores the parsed config (canonical host), or — when the
-        // draft names a profile — the RTUs page bind's config with the profile's registers.
-        const modbusEntry = modbusRtus.get(i);
-        const modbus: ModbusCommitConnection | null = modbusEntry
-          ? await modbusCommitConnection(tx, session.organizationId, modbusEntry, this.logger)
+        // F1.2 plan PR 11, F1.3 T11.2: a Modbus or BACnet RTU stores the parsed config (canonical
+        // host), or — when the draft names a profile — the RTUs page bind's config with its entries.
+        const pollEntry = pollRtus.get(i);
+        const poll: PollCommitConnection | null = pollEntry
+          ? await pollCommitConnection(tx, session.organizationId, pollEntry, this.logger)
           : null;
-        const config = modbus ? modbus.config : (rtuDraft.config ?? {});
-        const ingestEnabled = committedIngestEnabled(rtuDraft.protocol, rtuDraft.ingestEnabled, modbus?.profile != null);
+        const config = poll ? poll.config : (rtuDraft.config ?? {});
+        const ingestEnabled = committedIngestEnabled(rtuDraft.protocol, rtuDraft.ingestEnabled, poll?.profile != null);
         // F4.228: an empty topic is stored as NULL, never '' — rtus_mqtt_topic_idx
         // has no `<> ''` arm. Applied to the result of the `??` chain, not to an
         // arm: `""` is not nullish, so the validator's length and wildcard checks
@@ -612,7 +615,7 @@ export class OnboardingCommitService {
             mqttTopic,
             stationCode: rtuDraft.stationCode ?? null,
             stationName: rtuDraft.stationName ?? null,
-            // MQTT keeps the draft's switch; a Modbus RTU with a profile too (decision 23).
+            // MQTT keeps the draft's switch; a Modbus or BACnet RTU with a profile too.
             ingestEnabled,
             active: true,
             meta: rtuDraft.meta ?? null,
@@ -647,8 +650,8 @@ export class OnboardingCommitService {
         });
 
         telemetrySourceByRtuId.set(rtuRow.id, await resolveTelemetrySource(tx, rtuRow));
-        if (modbus?.profile) {
-          modbusProfiles.push({ rtuCode: rtuRow.code, profile: modbus.profile, registerCount: modbus.registerCount, ingestEnabled });
+        if (poll?.profile) {
+          boundProfiles.push({ protocol: poll.protocol, rtuCode: rtuRow.code, profile: poll.profile, count: poll.count, ingestEnabled });
         }
       }
 
@@ -776,12 +779,12 @@ export class OnboardingCommitService {
           entityId: sessionId,
           organizationId: session.organizationId,
           // F4.326 / ADR 0114 decision 6: each plain-MQTT RTU, by code (ruling 7).
-          // F1.2 plan PR 11: each profile bound at commit, by code and version (never the registers).
+          // F1.2 plan PR 11, F1.3 T11.2: each profile bound at commit, by code and version (never an entry).
           payload: {
             ...result,
             newPointKeys,
             plaintextRtus: plaintextRtusOf(draft),
-            ...(modbusProfiles.length > 0 ? { modbusProfiles } : {}),
+            ...boundProfilesAuditPayload(boundProfiles),
           },
         },
         tx,

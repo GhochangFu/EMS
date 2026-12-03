@@ -17,6 +17,7 @@ import { MQTT_PLAINTEXT_ALLOWLIST } from "../../security/mqtt-plaintext-hosts";
 import { echoedItems, moreTail, quoteCell } from "../spreadsheet-guard";
 import { needsMqttSetup, rtuTopic, topicHasWildcard } from "./onboarding-chat-summaries";
 import { configIssueMessage } from "./onboarding-config-issues";
+import { isDeviceProfileProtocol } from "./onboarding-device-profiles";
 import {
   PARENT_REQUIRED_MESSAGE,
   parentChoiceOpen,
@@ -58,10 +59,11 @@ export type ValidateResult = {
 };
 
 /**
- * `F1.2` plan PR 11 (ADR 0141 decision 23): a draft names a device profile on a Modbus TCP RTU only.
- * The commit binds no other protocol's RTU (PR 7's rule: an MQTT RTU is never bound to a profile).
+ * `F1.2` plan PR 11 (ADR 0141 decision 23), and `F1.3` plan T11.2 (ADR 0143 decision 15): a draft names
+ * a device profile on a Modbus TCP or a BACnet/IP RTU only.
+ * The commit binds no other protocol's RTU (an MQTT RTU is never bound to a profile).
  */
-export const ONBOARDING_PROFILE_MODBUS_ONLY_MESSAGE = "Only a Modbus TCP RTU can name a device profile";
+export const ONBOARDING_PROFILE_POLL_ONLY_MESSAGE = "Only a Modbus TCP or BACnet/IP RTU can name a device profile";
 
 /** `F4.339` (plan R9): the fixed sentence for an MQTT RTU with no broker host. */
 export const MQTT_RTU_HOST_REQUIRED_MESSAGE = "An MQTT RTU needs a broker host";
@@ -243,8 +245,8 @@ export class OnboardingValidateService {
           }
         }
         // F1.2 plan PR 11: before the schema pass, so the path carries this sentence alone.
-        if (rtu.protocol !== "modbus_tcp" && rtu.config !== null && typeof rtu.config === "object" && "profileId" in rtu.config) {
-          errors.push({ path: `rtus.${i}.config.profileId`, message: ONBOARDING_PROFILE_MODBUS_ONLY_MESSAGE });
+        if (!isDeviceProfileProtocol(rtu.protocol) && rtu.config !== null && typeof rtu.config === "object" && "profileId" in rtu.config) {
+          errors.push({ path: `rtus.${i}.config.profileId`, message: ONBOARDING_PROFILE_POLL_ONLY_MESSAGE });
         }
         if (rtu.protocol === "mqtt" && rtu.ingestEnabled && !rtu.credentialsSet) {
           errors.push({

@@ -3,7 +3,8 @@ import { expect } from "vitest";
 
 import type { OnboardingDraft } from "@bms/shared";
 
-import { committedIngestEnabled, draftModbusRtus } from "./onboarding-commit-modbus";
+import { draftModbusRtus } from "./onboarding-commit-modbus";
+import { committedIngestEnabled } from "./onboarding-commit-poll";
 import { UNRECOGNIZED_CONFIG_KEY_MESSAGE } from "./onboarding-config-issues";
 
 /**

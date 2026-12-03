@@ -52,7 +52,7 @@ import {
 } from "./onboarding-chat-summaries";
 import { guidedWrite } from "./onboarding-guided-writes";
 import { INGEST_ON_REPLY, INGEST_ON_TURN, ingestOnTurn, PROFILE_TURN, profileTurn } from "./onboarding-chat-profile";
-import type { DeviceProfileLookup } from "./onboarding-device-profiles";
+import { type DeviceProfileLookup, isDeviceProfileProtocol } from "./onboarding-device-profiles";
 import type { ValidateTemplateContext } from "./onboarding-template-refs";
 import type { CredentialCopyProposal, DiscoveryProposal, DiscoverySecretCopy } from "./onboarding-tool-outcome";
 import type { OnboardingDraftInput } from "./onboarding.schema";
@@ -294,7 +294,8 @@ export async function handleRuleBasedTurn(
   };
 
   // F1.2 plan PR 11 (ADR 0141 decision 23): `profile: <code> [for <RTU>]` names a device profile on
-  // a Modbus TCP RTU, and `ingest on [for <RTU>]` switches ingest on at commit for one naming a profile.
+  // a Modbus TCP or (F1.3 T11.2) a BACnet/IP RTU, and `ingest on [for <RTU>]` switches ingest on at
+  // commit for one naming a profile.
   // First, so neither is read as a location name, a protocol or a step label.
   const profileMatch = message.trim().match(PROFILE_TURN);
   const ingestMatch = message.trim().match(INGEST_ON_TURN);
@@ -596,15 +597,12 @@ export async function handleRuleBasedTurn(
     const result = deps.finalizeTurn(
       protocol === "mqtt"
         ? MQTT_RTU_ADDED_REPLY
-        : protocol === "modbus_tcp"
-          ? // F1.2 (plan T4.6, ruling P11; PR 11, decision 23): the draft may name a device
-            // profile now; without one the RTU is committed with ingest off.
-            `Added ${protocol} RTU. Say **profile: <code>** to name one of this organization's device profiles: its registers are copied at commit and ingest can be switched on. Without one it is committed with ingest off, and a profile can be bound on the RTUs page later. Say **kw** to add the catalog key **kw**.`
-          : protocolCatalogEntry(protocol).ingestWired
-            ? // F1.3 (plan M15, T6.9): a wired protocol the profile turn does not take yet (BACnet
-              // until PR 11) is committed with ingest off and bound on the RTUs page.
-              `Added ${protocol} RTU. It is committed with ingest off; bind a device profile on the RTUs page afterwards to name its points and switch ingest on. Say **kw** to add the catalog key **kw**.`
-            : `Added ${protocol} RTU. Ingest adapter is not connected yet — config will be stored. Say **kw** to add the catalog key **kw**.`,
+        : isDeviceProfileProtocol(protocol)
+          ? // F1.2 (plan T4.6, ruling P11; PR 11, decision 23), BACnet since F1.3 (plan M15,
+            // T11.2): the draft may name a device profile now; without one the RTU is committed
+            // with ingest off. Every wired protocol other than MQTT takes a profile.
+            `Added ${protocol} RTU. Say **profile: <code>** to name one of this organization's device profiles: its ${protocol === "bacnet" ? "points are" : "registers are"} copied at commit and ingest can be switched on. Without one it is committed with ingest off, and a profile can be bound on the RTUs page later. Say **kw** to add the catalog key **kw**.`
+          : `Added ${protocol} RTU. Ingest adapter is not connected yet — config will be stored. Say **kw** to add the catalog key **kw**.`,
       patch,
       "point_keys",
       addedRtuReplies(deps, state.working, turn),
