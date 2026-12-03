@@ -8,6 +8,13 @@
  *
  * Reachable from `./ingest`, so from the web bundle (plan M16): this file
  * imports nothing from Node and never uses `Buffer`.
+ *
+ * `F1.3` plan C4 (ADR 0143 decision 10): `BACNET_HOSTS` takes the same format
+ * and parser, so the format lives in `parseHostAllowList` and
+ * `hostAllowListAllows`, which take the refusal to throw; each variable keeps
+ * its own error class naming its own variable (`./bacnet-hosts.ts`). Those
+ * shared pieces are exported for that sibling only: `./ingest` re-exports this
+ * module's public names by name, not with `export *`.
  */
 
 /** The environment variable that names the Modbus hosts the cloud host may dial. */
@@ -20,22 +27,29 @@ export const MODBUS_TCP_HOSTS_ENV = "MODBUS_TCP_HOSTS";
  */
 export class ModbusTcpHostsConfigError extends Error {
   constructor(position: number) {
-    super(
-      `${MODBUS_TCP_HOSTS_ENV} entry ${position} is not a host name, an IP address or an IPv4 CIDR block`,
-    );
+    super(hostAllowListEntryMessage(MODBUS_TCP_HOSTS_ENV, position));
     this.name = "ModbusTcpHostsConfigError";
   }
 }
 
+/** The refusal text of a bad allow-list entry: the variable and the 1-based position, never the entry. */
+export function hostAllowListEntryMessage(variableName: string, position: number): string {
+  return `${variableName} entry ${position} is not a host name, an IP address or an IPv4 CIDR block`;
+}
+
 /**
- * The parsed list. `names` holds host names, IPv4 literals and IPv6 literals
- * in the normalized form `normalizeIpv6` returns; `ipv4Cidrs` holds each block
- * as its network address (an unsigned 32-bit number) and prefix length.
+ * A parsed host allow-list. `names` holds host names, IPv4 literals and IPv6
+ * literals in the normalized form `normalizeIpv6` returns; `ipv4Cidrs` holds
+ * each block as its network address (an unsigned 32-bit number) and prefix
+ * length.
  */
-export type ModbusTcpHostAllowList = {
+export type HostAllowList = {
   readonly names: ReadonlySet<string>;
   readonly ipv4Cidrs: readonly { readonly base: number; readonly prefix: number }[];
 };
+
+/** The parsed `MODBUS_TCP_HOSTS` list. */
+export type ModbusTcpHostAllowList = HostAllowList;
 
 /** One DNS label, the same rule as MQTT's `HOST_LABEL`: no `*`, `:`, `/`, `@`, `[`, whitespace. */
 const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -45,7 +59,7 @@ const PREFIX = /^(0|[1-9][0-9]?)$/;
 const HEX_GROUP = /^[0-9a-f]{1,4}$/;
 
 /** A dotted IPv4 literal as an unsigned 32-bit number, or `null`. */
-function parseIpv4(text: string): number | null {
+export function parseIpv4(text: string): number | null {
   const match = IPV4.exec(text);
   if (match === null) {
     return null;
@@ -67,7 +81,7 @@ function parseIpv4(text: string): number | null {
  * `0x7f000001` and `127.0.0.0x1` are refused rather than read as names that
  * the resolver could turn into an address (F1.2 security review I1).
  */
-function isHostName(text: string): boolean {
+export function isHostName(text: string): boolean {
   if (text.length > 253) {
     return false;
   }
@@ -153,15 +167,23 @@ function maskOf(prefix: number): number {
 }
 
 /**
- * Parses `MODBUS_TCP_HOSTS` (ADR 0141 decision 22).
+ * Parses `MODBUS_TCP_HOSTS` (ADR 0141 decision 22) with
+ * {@link parseHostAllowList}; a bad entry throws `ModbusTcpHostsConfigError`.
+ */
+export function parseModbusTcpHosts(raw: string | undefined): ModbusTcpHostAllowList {
+  return parseHostAllowList(raw, (position) => new ModbusTcpHostsConfigError(position));
+}
+
+/**
+ * Parses a host allow-list variable (`MODBUS_TCP_HOSTS`, `BACNET_HOSTS`).
  *
  * Comma-separated; each entry trimmed and lower-cased; empty entries ignored.
  * Each entry is a host name, an IPv4 literal, an IPv6 literal or an IPv4 CIDR
  * block `a.b.c.d/n` (`n` 0–32, the base normalized to the network address).
- * No port, no wildcard. Anything else throws `ModbusTcpHostsConfigError` with
- * the entry's 1-based position.
+ * No port, no wildcard. Anything else throws `refuse(position)`, the entry's
+ * 1-based position, so the caller's error names its own variable.
  */
-export function parseModbusTcpHosts(raw: string | undefined): ModbusTcpHostAllowList {
+export function parseHostAllowList(raw: string | undefined, refuse: (position: number) => Error): HostAllowList {
   const names = new Set<string>();
   const ipv4Cidrs: { base: number; prefix: number }[] = [];
   if (raw === undefined) {
@@ -178,7 +200,7 @@ export function parseModbusTcpHosts(raw: string | undefined): ModbusTcpHostAllow
       const prefixText = entry.slice(slash + 1);
       const prefix = PREFIX.test(prefixText) ? Number(prefixText) : NaN;
       if (address === null || !(prefix >= 0 && prefix <= 32)) {
-        throw new ModbusTcpHostsConfigError(index + 1);
+        throw refuse(index + 1);
       }
       const base = (address & maskOf(prefix)) >>> 0;
       if (!ipv4Cidrs.some((cidr) => cidr.base === base && cidr.prefix === prefix)) {
@@ -192,21 +214,26 @@ export function parseModbusTcpHosts(raw: string | undefined): ModbusTcpHostAllow
     }
     const ipv6 = normalizeIpv6(entry);
     if (ipv6 === null) {
-      throw new ModbusTcpHostsConfigError(index + 1);
+      throw refuse(index + 1);
     }
     names.add(ipv6);
   });
   return { names, ipv4Cidrs };
 }
 
+/** Whether the cloud host may dial `host`, the RTU's configured Modbus host ({@link hostAllowListAllows}). */
+export function modbusTcpHostAllowed(host: string, allow: ModbusTcpHostAllowList): boolean {
+  return hostAllowListAllows(host, allow);
+}
+
 /**
- * Whether the cloud host may dial `host`, the RTU's configured Modbus host.
+ * Whether `host`, as configured, is on `allow`.
  *
  * An exact match against `names` (an IPv6 literal after normalization); an
  * IPv4 literal also matches any CIDR block that contains it. A host name never
  * matches a CIDR block — names are not resolved. The empty list allows nothing.
  */
-export function modbusTcpHostAllowed(host: string, allow: ModbusTcpHostAllowList): boolean {
+export function hostAllowListAllows(host: string, allow: HostAllowList): boolean {
   const key = host.trim().toLowerCase();
   if (key === "") {
     return false;

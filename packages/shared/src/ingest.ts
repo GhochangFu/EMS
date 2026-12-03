@@ -62,7 +62,19 @@ export * from "./ingest-adapters/modbus-codec";
 // plan PR 9; that PR re-measures the web bundle once the meter files land.
 export { STOCK_MODBUS_PROFILES } from "./device-profiles/modbus";
 // `F1.2` (ADR 0141 decision 22): the MODBUS_TCP_HOSTS allow-list parser and predicate. Node-free.
-export * from "./ingest-adapters/modbus-tcp-hosts";
+// By name since `F1.3` plan C4: the shared format helpers it now exports are for `bacnet-hosts` only.
+export {
+  MODBUS_TCP_HOSTS_ENV,
+  ModbusTcpHostsConfigError,
+  type ModbusTcpHostAllowList,
+  canonicalModbusHost,
+  modbusTcpHostAllowed,
+  normalizeIpv6,
+  parseModbusTcpHosts,
+} from "./ingest-adapters/modbus-tcp-hosts";
+// `F1.3` (ADR 0143 decision 10, Amendment 1 (b)): the BACNET_HOSTS allow-list and the BACnet host
+// spelling. Node-free.
+export * from "./ingest-adapters/bacnet-hosts";
 
 /**
  * Compile-time drift guard: every ingest protocol must be expressible in
