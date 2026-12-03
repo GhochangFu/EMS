@@ -3,6 +3,7 @@ import { describe, it } from "vitest";
 import {
   aBadProtocolOrAdapterConfigIsReportedByPath,
   aDeviceKeyListedTwiceIsRefused,
+  aHybridEndpointsIntervalIsReadBoundedAndRemoved,
   aGoodFileParses,
   aMalformedTokenIsRefusedUnprinted,
   anHttpOrCredentialedUplinkUrlIsRefused,
@@ -85,5 +86,9 @@ describe("E7.2 — the edge configuration file (ADR 0123 decision 3, plan C11)",
 
   it("accepts the shipped deploy/edge example", () => {
     theShippedExampleParses();
+  });
+
+  it("reads, bounds and removes a hybrid endpoint's pollIntervalMs (F1.3, ADR 0016 Amendment 11)", () => {
+    aHybridEndpointsIntervalIsReadBoundedAndRemoved();
   });
 });

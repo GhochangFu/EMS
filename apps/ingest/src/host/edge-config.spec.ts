@@ -1,13 +1,17 @@
 import { readFileSync } from "node:fs";
 
+import { z } from "zod";
+
 import {
   EDGE_DEFAULT_BUFFER_MAX_AGE_MS,
   EDGE_DEFAULT_BUFFER_MAX_BYTES,
   EDGE_DEFAULT_REPLAY_MAX_SAMPLES_PER_S,
   EDGE_MAX_BUFFER_MAX_AGE_MS,
+  type IngestProtocol,
 } from "@bms/shared/ingest";
 
 import { lookupAdapter } from "../adapter/registry.js";
+import type { IngestAdapterFactory } from "../adapter/types.js";
 import { readMqttPlaintextHosts } from "./config.js";
 import { DEFAULT_EDGE_BUFFER_DIR, parseEdgeConfigFile, readEdgeEnv, type EdgeEnv } from "./edge-config.js";
 import { assert } from "./normaliser.spec.js";
@@ -287,4 +291,54 @@ export function theShippedExampleParses(): void {
     mqttPlaintextHosts: new Set(),
   });
   assert(endpoint?.protocol === "mqtt" && endpoint.devices.length === 1, "the example is one MQTT endpoint");
+}
+
+/**
+ * `F1.3` plan T3.6 / ADR 0016 Amendment 11 (b): a hybrid endpoint is host-paced
+ * at the edge too. Its `pollIntervalMs` is read, bounded and removed before
+ * the adapter's schema, which is strict here so an interval that reached it
+ * would be refused as an unrecognized key rather than by the bound. No hybrid
+ * adapter exists until PR 6, so the factory is a fake filed under `bacnet`.
+ */
+export function aHybridEndpointsIntervalIsReadBoundedAndRemoved(): void {
+  const strictHybridFactory: IngestAdapterFactory = {
+    protocol: "bacnet",
+    mode: "hybrid",
+    configSchema: z.object({ host: z.string(), port: z.number().int() }).strict(),
+    deviceSchema: z.object({ deviceInstance: z.number().int() }),
+    endpointKey: (config) => {
+      const c = config as { host: string; port: number };
+      return `bacnet://${c.host}:${c.port}`;
+    },
+    create: () => {
+      throw new Error("not constructed in these tests");
+    },
+  };
+  const parseHybrid = (pollIntervalMs: unknown) =>
+    parseEdgeConfigFile(
+      JSON.stringify({
+        endpoints: [
+          {
+            protocol: "bacnet",
+            config: { host: "10.0.0.9", port: 47808, pollIntervalMs },
+            devices: [{ deviceKey: "B1", device: { deviceInstance: 1 } }],
+          },
+        ],
+      }),
+      {
+        env: {},
+        lookup: (protocol: IngestProtocol) => (protocol === "bacnet" ? strictHybridFactory : lookupAdapter(protocol)),
+        mqttPlaintextHosts: new Set(),
+      },
+    );
+  const [endpoint] = parseHybrid(15_000);
+  assert(endpoint?.pollIntervalMs === 15_000, `a hybrid interval must be read, got ${String(endpoint?.pollIntervalMs)}`);
+  assert(
+    JSON.stringify(endpoint?.config) === JSON.stringify({ host: "10.0.0.9", port: 47808 }),
+    `the interval must be removed from the hybrid config, got ${JSON.stringify(endpoint?.config)}`,
+  );
+  const message = thrownMessage(() => parseHybrid(999), "a hybrid interval of 999");
+  assert(message.includes("endpoints[0].config.pollIntervalMs:"), `999 must be refused by path, got: ${message}`);
+  assert(!message.includes("999"), `the refusal must not echo the value: ${message}`);
+  assert(!message.includes("unrecognized_keys"), `the bound must refuse it, not the adapter schema: ${message}`);
 }
