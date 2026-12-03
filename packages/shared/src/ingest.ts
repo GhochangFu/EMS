@@ -111,14 +111,16 @@ export const MIN_NOTIFY_LIVE_WINDOW_MS = 60_000;
 export const MAX_NOTIFY_LIVE_WINDOW_MS = 900_000;
 
 /**
- * Whether the host drives the adapter (`poll`) or the adapter drives the host
- * (`push`).
+ * Whether the host drives the adapter (`poll`), the adapter drives the host
+ * (`push`), or both (`hybrid`, ADR 0016 Amendment 11).
  *
- * An adapter declares exactly one and implements the matching half of the
- * interface: `subscribe` for push, `defaultPollIntervalMs` + `poll` for poll.
- * Never both — the host owns cadence either way (ADR 0016 §5).
+ * An adapter declares exactly one and implements all of that mode's halves:
+ * `subscribe` for push, `defaultPollIntervalMs` + `poll` for poll, and all
+ * three for hybrid (BACnet COV: values pushed, reads and renewals on the host's
+ * poll timer). The host owns cadence in every mode (ADR 0016 §5 rule 4).
+ * Used only inside `apps/ingest`; no API or web contract carries it.
  */
-export type AdapterMode = "push" | "poll";
+export type AdapterMode = "push" | "poll" | "hybrid";
 
 /**
  * One raw reading, keyed as the **device** names it — that is,

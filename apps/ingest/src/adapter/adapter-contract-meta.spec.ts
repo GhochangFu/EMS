@@ -7,7 +7,12 @@ import {
   type AdapterContractFixtures,
   type AdapterUnderTest,
 } from "./adapter-contract.spec.js";
-import type { AdapterContext, IngestAdapterFactory, PushIngestAdapter } from "./types.js";
+import type {
+  AdapterContext,
+  HybridIngestAdapter,
+  IngestAdapterFactory,
+  PushIngestAdapter,
+} from "./types.js";
 
 /**
  * A test *of* the conformance suite.
@@ -289,6 +294,186 @@ export async function runContractSuiteMetaTests(): Promise<void> {
     assert(
       message.test(error?.message ?? ""),
       `the suite rejected "${defect}" for the wrong reason. Expected a message matching ` +
+        `${String(message)} (${because}), got: ${error?.message ?? ""}`,
+    );
+  }
+}
+
+// ---- hybrid (ADR 0016 Amendment 11 (c)) -------------------------------------
+
+/** Every hybrid case the suite claims to catch, one defect each. */
+type HybridDefect =
+  | "none"
+  | "unknown-mode"
+  | "instance-mode-mismatch"
+  | "no-deliver-samples"
+  | "replay-before-subscribe"
+  | "emit-after-disconnect"
+  | "poll-first-binding-only"
+  | "poll-nonfinite-value"
+  | "push-nonfinite-value"
+  | "push-names-the-point-differently"
+  | "no-lose-transport"
+  | "lost-transport-resolves"
+  | "lost-transport-reads-connected"
+  | "log-credential";
+
+/** A minimal, correct hybrid adapter — then bent in one specific way per defect. */
+function makeHybridReferenceAdapter(
+  defect: HybridDefect,
+): AdapterUnderTest<ReferenceConfig, ReferenceDevice> {
+  let context: AdapterContext<ReferenceConfig, ReferenceDevice> | null = null;
+  let emit: ((samples: readonly SourceSample[]) => void) | null = null;
+  let state: AdapterHealth["state"] = "disconnected";
+  let closed = false;
+  let lost = false;
+  let resolveConnect: (() => void) | null = null;
+  const buffered: SourceSample[] = [];
+
+  const adapter: HybridIngestAdapter<ReferenceConfig, ReferenceDevice> = {
+    mode: "hybrid",
+    defaultPollIntervalMs: 60_000,
+
+    async connect(ctx) {
+      context = ctx;
+      closed = false;
+      lost = false;
+      if (defect === "log-credential") {
+        ctx.logger.info(`subscribing as ${ctx.credentials.password}`);
+      }
+      await new Promise<void>((resolve) => {
+        resolveConnect = resolve;
+      });
+      state = "connected";
+    },
+
+    async subscribe(sink) {
+      emit = sink;
+      if (defect === "replay-before-subscribe" && buffered.length > 0) {
+        sink(buffered.splice(0, buffered.length));
+      }
+    },
+
+    async poll() {
+      if (lost) {
+        if (defect === "lost-transport-resolves") {
+          return [];
+        }
+        state = defect === "lost-transport-reads-connected" ? "connected" : "disconnected";
+        throw new Error("no device answered");
+      }
+      const bindings = context?.bindings ?? [];
+      const served = defect === "poll-first-binding-only" ? bindings.slice(0, 1) : bindings;
+      return served.map((binding) => ({
+        sourceKey: "flow",
+        value: defect === "poll-nonfinite-value" ? Number.NaN : 1,
+        deviceKey: binding.deviceKey,
+      }));
+    },
+
+    async disconnect() {
+      closed = true;
+      if (defect !== "emit-after-disconnect") {
+        emit = null;
+      }
+      state = "disconnected";
+    },
+
+    health: () => ({ state }),
+  };
+
+  const under: AdapterUnderTest<ReferenceConfig, ReferenceDevice> = {
+    adapter:
+      defect === "instance-mode-mismatch"
+        ? ({ ...adapter, mode: "poll" } as unknown as HybridIngestAdapter<ReferenceConfig, ReferenceDevice>)
+        : adapter,
+    completeConnect: () => resolveConnect?.(),
+    deliverSamples(deviceKey: string) {
+      if (!(context?.bindings ?? []).some((binding) => binding.deviceKey === deviceKey)) {
+        return;
+      }
+      const sample: SourceSample = {
+        sourceKey: defect === "push-names-the-point-differently" ? "flow-cov" : "flow",
+        value: defect === "push-nonfinite-value" ? Number.NaN : 2,
+        deviceKey,
+      };
+      if (emit === null) {
+        if (defect === "replay-before-subscribe") {
+          buffered.push(sample);
+        }
+        return;
+      }
+      if (closed && defect !== "emit-after-disconnect") {
+        return;
+      }
+      emit([sample]);
+    },
+    loseTransport() {
+      lost = true;
+    },
+  };
+  if (defect === "no-deliver-samples") {
+    delete (under as { deliverSamples?: unknown }).deliverSamples;
+  }
+  if (defect === "no-lose-transport") {
+    delete (under as { loseTransport?: unknown }).loseTransport;
+  }
+  return under;
+}
+
+function makeHybridFactory(defect: HybridDefect): IngestAdapterFactory<ReferenceConfig, ReferenceDevice> {
+  return {
+    protocol: "bacnet",
+    mode: defect === "unknown-mode" ? ("both" as unknown as "hybrid") : "hybrid",
+    configSchema: referenceConfigSchema,
+    deviceSchema: referenceDeviceSchema,
+    endpointKey: (config) => `bacnet://${config.host}:${config.port}`,
+    create: () => makeHybridReferenceAdapter("none").adapter,
+  };
+}
+
+function makeHybridFixtures(defect: HybridDefect): AdapterContractFixtures<ReferenceConfig, ReferenceDevice> {
+  return {
+    registryKey: "bacnet",
+    validConfig: { host: "10.0.0.9", port: 47808 },
+    invalidConfig: { host: "", port: -1 },
+    validDevice: { unitId: 1 },
+    secondDevice: { unitId: 2 },
+    create: () => makeHybridReferenceAdapter(defect),
+  };
+}
+
+/** The conforming hybrid reference adapter, so the suite can be shown to pass one. */
+export const hybridReferenceFactory = makeHybridFactory("none");
+export const hybridReferenceFixtures = makeHybridFixtures("none");
+
+/** Every hybrid case of Amendment 11 (c), enacted as a broken adapter. */
+export async function runHybridContractSuiteMetaTests(): Promise<void> {
+  const defects: { defect: HybridDefect; because: string; message: RegExp }[] = [
+    { defect: "unknown-mode", because: "the mode is one of three literals", message: /must be a literal "push", "poll" or "hybrid"/ },
+    { defect: "instance-mode-mismatch", because: "the instance says hybrid too", message: /says "hybrid" but the instance says "poll"/ },
+    { defect: "no-deliver-samples", because: "the push half must be drivable", message: /must provide deliverSamples/ },
+    { defect: "replay-before-subscribe", because: "nothing before subscribe() is emitted", message: /before subscribe\(\) was called were emitted/ },
+    { defect: "emit-after-disconnect", because: "nothing after disconnect() is emitted", message: /emitted after disconnect\(\) by a hybrid adapter/ },
+    { defect: "poll-first-binding-only", because: "poll() reads every binding", message: /One complete read cycle covers every binding/ },
+    { defect: "poll-nonfinite-value", because: "a polled sample is well-formed", message: /non-finite value/ },
+    { defect: "push-nonfinite-value", because: "a pushed sample is well-formed", message: /non-finite value/ },
+    { defect: "push-names-the-point-differently", because: "one point, one key by either route", message: /both by push and by poll/ },
+    { defect: "no-lose-transport", because: "the lost-transport case must run", message: /must provide loseTransport/ },
+    { defect: "lost-transport-resolves", because: "a lost transport rejects poll()", message: /poll\(\) must reject once the transport is lost/ },
+    { defect: "lost-transport-reads-connected", because: "a lost transport reads disconnected", message: /must be "disconnected" once the transport is lost/ },
+    { defect: "log-credential", because: "no credential may reach context.logger", message: /credential value reached context\.logger/ },
+  ];
+
+  for (const { defect, because, message } of defects) {
+    const error = await runAdapterContractTests(makeHybridFactory(defect), makeHybridFixtures(defect)).then(
+      () => null,
+      (thrown: unknown) => (thrown instanceof Error ? thrown : new Error(String(thrown))),
+    );
+    assert(error !== null, `the conformance suite ACCEPTED a hybrid "${defect}" adapter. It must reject it: ${because}.`);
+    assert(
+      message.test(error?.message ?? ""),
+      `the suite rejected hybrid "${defect}" for the wrong reason. Expected a message matching ` +
         `${String(message)} (${because}), got: ${error?.message ?? ""}`,
     );
   }

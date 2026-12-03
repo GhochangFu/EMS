@@ -1,5 +1,6 @@
 import type { IngestProtocol, SourceSample } from "@bms/shared/ingest";
 
+import { assertNever } from "./mode.js";
 import type {
   AdapterContext,
   AdapterLogger,
@@ -34,15 +35,16 @@ export type AdapterUnderTest<TConfig, TDevice> = {
   completeConnect(): void;
   /**
    * Feeds the fake transport one payload from `deviceKey` that should yield at
-   * least one sample. Push adapters must implement it; poll adapters may leave
-   * it undefined, and the suite drives `poll()` instead.
+   * least one sample. Push and hybrid adapters must implement it; poll
+   * adapters may leave it undefined, and the suite drives `poll()` instead.
    */
   deliverSamples?(deviceKey: string): void;
   /** Makes the next `connect()` fail, so the no-`process.exit` rule can be checked. */
   failNextConnect?(): void;
   /**
    * Drops the fake transport (the peer closes the socket). **Required of every
-   * poll adapter** (ADR 0016 Amendment 10 (c)): the suite checks that the next
+   * poll and hybrid adapter** (ADR 0016 Amendment 10 (c), Amendment 11 (c)):
+   * the suite checks that the next
    * `poll()` rejects and `health().state` reads `disconnected`, which is what
    * lets the host restart it through the §5 backoff.
    */
@@ -132,8 +134,8 @@ export async function runAdapterContractTests<TConfig, TDevice>(
       `mismatch means the wrong adapter serves the protocol.`,
   );
   assert(
-    factory.mode === "push" || factory.mode === "poll",
-    `${label} factory.mode must be a literal "push" or "poll"`,
+    factory.mode === "push" || factory.mode === "poll" || factory.mode === "hybrid",
+    `${label} factory.mode must be a literal "push", "poll" or "hybrid"`,
   );
 
   // ---- schemas -------------------------------------------------------------
@@ -275,105 +277,44 @@ export async function runAdapterContractTests<TConfig, TDevice>(
     }
   }
 
-  // ---- push adapters -------------------------------------------------------
+  // ---- the mode's own cases (ADR 0016 Amendment 11 (b): exhaustive) ------
 
-  if (factory.mode === "push") {
-    const bindings = [
-      makeBinding("DEV-1", parsedDevice.data),
-      makeBinding("DEV-2", parsedSecondDevice.data),
-    ];
-
-    // Nothing may be emitted before subscribe() resolves, or after disconnect().
-    {
-      const under = fixtures.create();
-      const adapter = under.adapter;
-      if (adapter.mode !== "push") {
-        throw new Error(`${label} factory.mode says "push" but the instance says "${adapter.mode}"`);
-      }
-      const controller = new AbortController();
-      const { logger, lines } = makeCapturingLogger();
-      const connecting = adapter.connect(
-        makeContext(factory.protocol, config, bindings, logger, controller.signal),
-      );
-      under.completeConnect();
-      await connecting;
-
-      // Delivered *before* subscribe: an adapter that buffers and replays would
-      // hand the host samples it never asked for (rule 8, rule 7).
-      under.deliverSamples?.("DEV-1");
-
-      const received: SourceSample[] = [];
-      await adapter.subscribe((samples) => {
-        received.push(...samples);
-      });
-      assert(
-        received.length === 0,
-        `${label} ${received.length} sample(s) arrived from before subscribe() resolved — ` +
-          `nothing may be emitted before the sink is attached (§5 rule 8)`,
-      );
-
-      // Now the normal path.
-      under.deliverSamples?.("DEV-1");
-      under.deliverSamples?.("DEV-2");
-      const afterSubscribe = received.length;
-      assert(
-        afterSubscribe > 0,
-        `${label} no samples arrived after subscribe(); the fixture's deliverSamples must ` +
-          `produce at least one`,
-      );
-
-      // Multi-binding: **this is the assertion that catches the
-      // `activeMqttConnection` "only the first row counts" bug at build time.**
-      const deviceKeys = new Set(received.map((s) => s.deviceKey));
-      assert(
-        deviceKeys.has("DEV-1") && deviceKeys.has("DEV-2"),
-        `${label} samples arrived for ${[...deviceKeys].join(",") || "no devices"} but the ` +
-          `context carried two bindings. Serve every entry in context.bindings, not just the ` +
-          `first (§7).`,
-      );
-      for (const sample of received) {
-        assert(
-          sample.deviceKey === "DEV-1" || sample.deviceKey === "DEV-2",
-          `${label} sample carried deviceKey "${String(sample.deviceKey)}", which matches no ` +
-            `binding. With more than one binding, deviceKey is required (§7).`,
-        );
-      }
-
-      assertWellFormed(received, label);
-
-      // After disconnect, the sink must go quiet.
-      await adapter.disconnect();
-      const beforeDisconnectCount = received.length;
-      under.deliverSamples?.("DEV-1");
-      assert(
-        received.length === beforeDisconnectCount,
-        `${label} ${received.length - beforeDisconnectCount} sample(s) were emitted after ` +
-          `disconnect() (§5 rule 8)`,
-      );
-
-      // ---- no credential may appear in any log line or in health().detail ---
-      assertNoSecrets(lines, adapter.health().detail, label);
-    }
+  const devices: TwoDevices<TDevice> = [parsedDevice.data, parsedSecondDevice.data];
+  switch (factory.mode) {
+    case "push":
+      await runPushCases(factory, fixtures, config, devices, label);
+      break;
+    case "poll":
+      await runPollCases(factory, fixtures, config, devices, label);
+      break;
+    case "hybrid":
+      await runHybridCases(factory, fixtures, config, devices, label);
+      break;
+    default:
+      assertNever(factory.mode);
   }
+}
 
-  // ---- poll adapters -------------------------------------------------------
+/** The two parsed devices every mode's cases bind as `DEV-1` and `DEV-2`. */
+type TwoDevices<TDevice> = readonly [TDevice, TDevice];
 
-  if (factory.mode === "poll") {
-    const bindings = [
-      makeBinding("DEV-1", parsedDevice.data),
-      makeBinding("DEV-2", parsedSecondDevice.data),
-    ];
+/** Push adapters: the sink, its silence before `subscribe` and after `disconnect`. */
+async function runPushCases<TConfig, TDevice>(
+  factory: IngestAdapterFactory<TConfig, TDevice>,
+  fixtures: AdapterContractFixtures<TConfig, TDevice>,
+  config: TConfig,
+  devices: TwoDevices<TDevice>,
+  label: string,
+): Promise<void> {
+  const bindings = [makeBinding("DEV-1", devices[0]), makeBinding("DEV-2", devices[1])];
+
+  // Nothing may be emitted before subscribe() resolves, or after disconnect().
+  {
     const under = fixtures.create();
     const adapter = under.adapter;
-    if (adapter.mode !== "poll") {
-      throw new Error(`${label} factory.mode says "poll" but the instance says "${adapter.mode}"`);
+    if (adapter.mode !== "push") {
+      throw new Error(`${label} factory.mode says "push" but the instance says "${adapter.mode}"`);
     }
-    assert(
-      Number.isFinite(adapter.defaultPollIntervalMs) && adapter.defaultPollIntervalMs > 0,
-      `${label} defaultPollIntervalMs must be a positive number; the host widens it under ` +
-        `backoff but never shortens it`,
-    );
-
     const controller = new AbortController();
     const { logger, lines } = makeCapturingLogger();
     const connecting = adapter.connect(
@@ -382,30 +323,244 @@ export async function runAdapterContractTests<TConfig, TDevice>(
     under.completeConnect();
     await connecting;
 
-    const first = await adapter.poll();
-    assert(Array.isArray(first), `${label} poll() must resolve an array`);
-    // A second call after the first settles must be clean — the host guarantees
-    // no overlap, so an adapter never needs its own re-entrancy guard, but it
-    // must not break when called again.
-    const second = await adapter.poll();
-    assert(Array.isArray(second), `${label} a second poll() must also resolve an array`);
+    // Delivered *before* subscribe: an adapter that buffers and replays would
+    // hand the host samples it never asked for (rule 8, rule 7).
+    under.deliverSamples?.("DEV-1");
 
-    const all = [...first, ...second];
-    assertWellFormed(all, label);
-    if (all.length > 0) {
-      const deviceKeys = new Set(all.map((s) => s.deviceKey));
+    const received: SourceSample[] = [];
+    await adapter.subscribe((samples) => {
+      received.push(...samples);
+    });
+    assert(
+      received.length === 0,
+      `${label} ${received.length} sample(s) arrived from before subscribe() resolved — ` +
+        `nothing may be emitted before the sink is attached (§5 rule 8)`,
+    );
+
+    // Now the normal path.
+    under.deliverSamples?.("DEV-1");
+    under.deliverSamples?.("DEV-2");
+    const afterSubscribe = received.length;
+    assert(
+      afterSubscribe > 0,
+      `${label} no samples arrived after subscribe(); the fixture's deliverSamples must ` +
+        `produce at least one`,
+    );
+
+    // Multi-binding: **this is the assertion that catches the
+    // `activeMqttConnection` "only the first row counts" bug at build time.**
+    const deviceKeys = new Set(received.map((s) => s.deviceKey));
+    assert(
+      deviceKeys.has("DEV-1") && deviceKeys.has("DEV-2"),
+      `${label} samples arrived for ${[...deviceKeys].join(",") || "no devices"} but the ` +
+        `context carried two bindings. Serve every entry in context.bindings, not just the ` +
+        `first (§7).`,
+    );
+    for (const sample of received) {
       assert(
-        deviceKeys.has("DEV-1") && deviceKeys.has("DEV-2"),
-        `${label} poll() returned samples for ${[...deviceKeys].join(",")} but the context ` +
-          `carried two bindings. One complete read cycle covers every binding (§1).`,
+        sample.deviceKey === "DEV-1" || sample.deviceKey === "DEV-2",
+        `${label} sample carried deviceKey "${String(sample.deviceKey)}", which matches no ` +
+          `binding. With more than one binding, deviceKey is required (§7).`,
       );
     }
 
-    // ADR 0016 Amendment 10 (c): a lost transport rejects poll() and reads
-    // `disconnected`, or the host's restart rule (P10) never fires for it.
+    assertWellFormed(received, label);
+
+    // After disconnect, the sink must go quiet.
+    await adapter.disconnect();
+    const beforeDisconnectCount = received.length;
+    under.deliverSamples?.("DEV-1");
+    assert(
+      received.length === beforeDisconnectCount,
+      `${label} ${received.length - beforeDisconnectCount} sample(s) were emitted after ` +
+        `disconnect() (§5 rule 8)`,
+    );
+
+    // ---- no credential may appear in any log line or in health().detail ---
+    assertNoSecrets(lines, adapter.health().detail, label);
+  }
+}
+
+/** Poll adapters: one complete read cycle, and a lost transport (Amendment 10 (c)). */
+async function runPollCases<TConfig, TDevice>(
+  factory: IngestAdapterFactory<TConfig, TDevice>,
+  fixtures: AdapterContractFixtures<TConfig, TDevice>,
+  config: TConfig,
+  devices: TwoDevices<TDevice>,
+  label: string,
+): Promise<void> {
+  const bindings = [makeBinding("DEV-1", devices[0]), makeBinding("DEV-2", devices[1])];
+  const under = fixtures.create();
+  const adapter = under.adapter;
+  if (adapter.mode !== "poll") {
+    throw new Error(`${label} factory.mode says "poll" but the instance says "${adapter.mode}"`);
+  }
+  assert(
+    Number.isFinite(adapter.defaultPollIntervalMs) && adapter.defaultPollIntervalMs > 0,
+    `${label} defaultPollIntervalMs must be a positive number; the host widens it under ` +
+      `backoff but never shortens it`,
+  );
+
+  const controller = new AbortController();
+  const { logger, lines } = makeCapturingLogger();
+  const connecting = adapter.connect(
+    makeContext(factory.protocol, config, bindings, logger, controller.signal),
+  );
+  under.completeConnect();
+  await connecting;
+
+  const first = await adapter.poll();
+  assert(Array.isArray(first), `${label} poll() must resolve an array`);
+  // A second call after the first settles must be clean — the host guarantees
+  // no overlap, so an adapter never needs its own re-entrancy guard, but it
+  // must not break when called again.
+  const second = await adapter.poll();
+  assert(Array.isArray(second), `${label} a second poll() must also resolve an array`);
+
+  const all = [...first, ...second];
+  assertWellFormed(all, label);
+  if (all.length > 0) {
+    const deviceKeys = new Set(all.map((s) => s.deviceKey));
+    assert(
+      deviceKeys.has("DEV-1") && deviceKeys.has("DEV-2"),
+      `${label} poll() returned samples for ${[...deviceKeys].join(",")} but the context ` +
+        `carried two bindings. One complete read cycle covers every binding (§1).`,
+    );
+  }
+
+  // ADR 0016 Amendment 10 (c): a lost transport rejects poll() and reads
+  // `disconnected`, or the host's restart rule (P10) never fires for it.
+  assert(
+    under.loseTransport !== undefined,
+    `${label} a poll adapter's fixtures must provide loseTransport (ADR 0016 Amendment 10 (c))`,
+  );
+  under.loseTransport?.();
+  let rejected = false;
+  try {
+    await adapter.poll();
+  } catch {
+    rejected = true;
+  }
+  assert(rejected, `${label} poll() must reject once the transport is lost (ADR 0016 Amendment 10 (c))`);
+  assert(
+    adapter.health().state === "disconnected",
+    `${label} health().state must be "disconnected" once the transport is lost, got ` +
+      `"${adapter.health().state}"; the host restarts a poll adapter only on that state`,
+  );
+
+  await adapter.disconnect();
+  assertNoSecrets(lines, adapter.health().detail, label);
+}
+
+/** Connects one fresh hybrid instance over both bindings. */
+async function connectHybrid<TConfig, TDevice>(
+  factory: IngestAdapterFactory<TConfig, TDevice>,
+  fixtures: AdapterContractFixtures<TConfig, TDevice>,
+  config: TConfig,
+  devices: TwoDevices<TDevice>,
+  label: string,
+  logger: AdapterLogger,
+) {
+  const under = fixtures.create();
+  const adapter = under.adapter;
+  if (adapter.mode !== "hybrid") {
+    throw new Error(`${label} factory.mode says "hybrid" but the instance says "${adapter.mode}"`);
+  }
+  const bindings = [makeBinding("DEV-1", devices[0]), makeBinding("DEV-2", devices[1])];
+  const connecting = adapter.connect(
+    makeContext(factory.protocol, config, bindings, logger, new AbortController().signal),
+  );
+  under.completeConnect();
+  await connecting;
+  return { under, adapter };
+}
+
+/**
+ * Hybrid adapters (ADR 0016 Amendment 11 (c)): the push cases' silence before
+ * `subscribe` and after `disconnect`, a complete read cycle from `poll()`, the
+ * same point well-formed by either route, and a lost transport that rejects
+ * `poll()` and reads `disconnected` — the host restarts a hybrid endpoint by
+ * the poll rule, never by a push health watch.
+ */
+async function runHybridCases<TConfig, TDevice>(
+  factory: IngestAdapterFactory<TConfig, TDevice>,
+  fixtures: AdapterContractFixtures<TConfig, TDevice>,
+  config: TConfig,
+  devices: TwoDevices<TDevice>,
+  label: string,
+): Promise<void> {
+  const { logger, lines } = makeCapturingLogger();
+
+  // ---- push half and poll half on one instance ---------------------------
+  {
+    const { under, adapter } = await connectHybrid(factory, fixtures, config, devices, label, logger);
+    assert(
+      Number.isFinite(adapter.defaultPollIntervalMs) && adapter.defaultPollIntervalMs > 0,
+      `${label} defaultPollIntervalMs must be a positive number`,
+    );
+    assert(
+      under.deliverSamples !== undefined,
+      `${label} a hybrid adapter's fixtures must provide deliverSamples (ADR 0016 Amendment 11 (c))`,
+    );
+
+    // Delivered before `subscribe()` was called: nothing may reach the sink (§5 rule 8).
+    under.deliverSamples?.("DEV-1");
+    const pushed: SourceSample[] = [];
+    await adapter.subscribe((samples) => {
+      pushed.push(...samples);
+    });
+    assert(
+      pushed.length === 0,
+      `${label} ${pushed.length} sample(s) delivered before subscribe() was called were emitted ` +
+        `by a hybrid adapter (§5 rule 8)`,
+    );
+
+    under.deliverSamples?.("DEV-1");
+    under.deliverSamples?.("DEV-2");
+    assert(pushed.length > 0, `${label} no samples arrived by push after subscribe()`);
+
+    const polled = await adapter.poll();
+    assert(Array.isArray(polled), `${label} poll() must resolve an array`);
+    const again = await adapter.poll();
+    assert(Array.isArray(again), `${label} a second poll() must also resolve an array`);
+    const read = [...polled, ...again];
+    assertWellFormed(read, label);
+    const polledDevices = new Set(read.map((s) => s.deviceKey));
+    assert(
+      polledDevices.has("DEV-1") && polledDevices.has("DEV-2"),
+      `${label} poll() returned samples for ${[...polledDevices].join(",") || "no devices"} but the ` +
+        `context carried two bindings. One complete read cycle covers every binding (§1).`,
+    );
+
+    // One point, by either route: both samples well-formed, under one key.
+    assertWellFormed(pushed, label);
+    const pointKey = (s: SourceSample) => `${String(s.deviceKey)}\u0000${s.sourceKey}`;
+    const polledPoints = new Set(read.map(pointKey));
+    assert(
+      pushed.some((s) => polledPoints.has(pointKey(s))),
+      `${label} no point arrived both by push and by poll under the same deviceKey and ` +
+        `sourceKey; a hybrid adapter's two routes must name a point alike`,
+    );
+
+    // After `disconnect()`, the sink must go quiet (§5 rule 8).
+    await adapter.disconnect();
+    const beforeDisconnect = pushed.length;
+    under.deliverSamples?.("DEV-1");
+    assert(
+      pushed.length === beforeDisconnect,
+      `${label} ${pushed.length - beforeDisconnect} sample(s) were emitted after disconnect() ` +
+        `by a hybrid adapter (§5 rule 8)`,
+    );
+    assertNoSecrets(lines, adapter.health().detail, label);
+  }
+
+  // ---- a lost transport ---------------------------------------------------
+  {
+    const { under, adapter } = await connectHybrid(factory, fixtures, config, devices, label, logger);
+    await adapter.subscribe(() => undefined);
     assert(
       under.loseTransport !== undefined,
-      `${label} a poll adapter's fixtures must provide loseTransport (ADR 0016 Amendment 10 (c))`,
+      `${label} a hybrid adapter's fixtures must provide loseTransport (ADR 0016 Amendment 11 (c))`,
     );
     under.loseTransport?.();
     let rejected = false;
@@ -414,13 +569,12 @@ export async function runAdapterContractTests<TConfig, TDevice>(
     } catch {
       rejected = true;
     }
-    assert(rejected, `${label} poll() must reject once the transport is lost (ADR 0016 Amendment 10 (c))`);
+    assert(rejected, `${label} poll() must reject once the transport is lost (ADR 0016 Amendment 11 (c))`);
     assert(
       adapter.health().state === "disconnected",
       `${label} health().state must be "disconnected" once the transport is lost, got ` +
-        `"${adapter.health().state}"; the host restarts a poll adapter only on that state`,
+        `"${adapter.health().state}"; the host restarts a hybrid adapter only on that state`,
     );
-
     await adapter.disconnect();
     assertNoSecrets(lines, adapter.health().detail, label);
   }

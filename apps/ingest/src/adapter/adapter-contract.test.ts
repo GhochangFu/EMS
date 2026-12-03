@@ -1,6 +1,8 @@
 import { describe, it } from "vitest";
 
 import {
+  hybridReferenceFactory,
+  hybridReferenceFixtures,
   referenceFactory,
   referenceFixtures,
 } from "./adapter-contract-meta.spec.js";
@@ -16,5 +18,9 @@ import { runAdapterContractTests } from "./adapter-contract.spec.js";
 describe("adapter conformance suite", () => {
   it("passes a conforming reference adapter", async () => {
     await runAdapterContractTests(referenceFactory, referenceFixtures);
+  });
+
+  it("passes a conforming hybrid reference adapter (ADR 0016 Amendment 11 (c))", async () => {
+    await runAdapterContractTests(hybridReferenceFactory, hybridReferenceFixtures);
   });
 });

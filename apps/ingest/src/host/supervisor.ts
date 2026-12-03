@@ -1,12 +1,24 @@
 import type { IngestProtocol, SourceSample } from "@bms/shared/ingest";
 
-import type { AdapterLogger, IngestAdapter, IngestAdapterFactory } from "../adapter/types.js";
+import { assertNever } from "../adapter/mode.js";
+import type {
+  AdapterLogger,
+  HybridIngestAdapter,
+  IngestAdapter,
+  IngestAdapterFactory,
+  PollIngestAdapter,
+} from "../adapter/types.js";
 import { backoffDelayMs, DEFAULT_BACKOFF, type BackoffPolicy } from "@bms/shared/ingest";
 import type { EndpointPlan } from "./bindings.js";
 import type { BufferedSegment, DiskBufferHandle } from "./disk-buffer.js";
 import { receivedTogether, type ReceivedSample } from "./received-sample.js";
 import { pollSleepMs } from "./poll-interval.js";
 import { createSampleQueue, DEFAULT_QUEUE_CAPACITY, type SampleQueue } from "./sample-queue.js";
+import { realScheduler, withTimeout, type Scheduler } from "./scheduler.js";
+
+// Re-exported so the importers of `Scheduler` and `realScheduler` from this
+// file do not change (F1.3 plan T3.1: the move made room under the cap).
+export { realScheduler, type Scheduler } from "./scheduler.js";
 
 /**
  * One supervisor per endpoint (ADR 0016 §5).
@@ -21,33 +33,6 @@ import { createSampleQueue, DEFAULT_QUEUE_CAPACITY, type SampleQueue } from "./s
  * is what lets one backoff implementation, one overlap guard and one bounded
  * queue serve all six protocols instead of being written six times.
  */
-
-/** Injected so backoff, poll cadence and timeouts are testable without real time. */
-export type Scheduler = {
-  now(): Date;
-  /** Resolves after `ms`, or **early and without rejecting** when `signal` aborts. */
-  sleep(ms: number, signal: AbortSignal): Promise<void>;
-};
-
-export const realScheduler: Scheduler = {
-  now: () => new Date(),
-  sleep: (ms, signal) =>
-    new Promise<void>((resolve) => {
-      if (signal.aborted) {
-        resolve();
-        return;
-      }
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", onAbort);
-        resolve();
-      }, ms);
-      function onAbort(): void {
-        clearTimeout(timer);
-        resolve();
-      }
-      signal.addEventListener("abort", onAbort, { once: true });
-    }),
-};
 
 /** The ADR 0016 §5 table. Overridable only so tests need not wait 30 seconds. */
 export type SupervisorTimings = {
@@ -231,38 +216,6 @@ export type SupervisorDeps = {
    */
   writeSamples(samples: readonly ReceivedSample[]): Promise<void>;
 };
-
-/** Races `work` against a timeout without leaving an unhandled rejection behind. */
-function withTimeout<T>(
-  work: Promise<T>,
-  ms: number,
-  scheduler: Scheduler,
-  label: string,
-): Promise<T> {
-  const timer = new AbortController();
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    void work.then(
-      (value) => {
-        if (settled) return;
-        settled = true;
-        timer.abort();
-        resolve(value);
-      },
-      (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        timer.abort();
-        reject(error instanceof Error ? error : new Error(String(error)));
-      },
-    );
-    void scheduler.sleep(ms, timer.signal).then(() => {
-      if (settled || timer.signal.aborted) return;
-      settled = true;
-      reject(new Error(`${label} exceeded ${ms} ms`));
-    });
-  });
-}
 
 /**
  * Builds the supervisor for one endpoint. Nothing runs until `start()`.
@@ -513,11 +466,16 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
   }
 
-  /** Poll mode: the host drives, and never overlaps two reads. */
-  async function runPollLoop(adapter: IngestAdapter, signal: AbortSignal, onReadSucceeded: () => void): Promise<void> {
-    if (adapter.mode !== "poll") {
-      return;
-    }
+  /**
+   * Poll and hybrid mode: the host drives, and never overlaps two reads. Typed
+   * to the two host-paced modes, so it cannot be handed a push adapter and
+   * return at once (ADR 0016 Amendment 11 (b)).
+   */
+  async function runPollLoop(
+    adapter: PollIngestAdapter<unknown, unknown> | HybridIngestAdapter<unknown, unknown>,
+    signal: AbortSignal,
+    onReadSucceeded: () => void,
+  ): Promise<void> {
     for (;;) {
       if (stopped || signal.aborted) {
         return;
@@ -570,6 +528,16 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
   }
 
+  /** The "endpoint connected" line; a host-paced endpoint's carries its resolved interval. */
+  function logConnected(pollIntervalMs: number | undefined): void {
+    logger.info("endpoint connected", {
+      endpointKey: plan.endpointKey,
+      protocol: plan.protocol,
+      devices: plan.bindings.length,
+      ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
+    });
+  }
+
   async function superviseLoop(): Promise<void> {
     let attempt = 0;
     while (!stopped) {
@@ -595,34 +563,48 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
         state = "connected";
         detail = undefined;
-        // A successful connect resets a push endpoint's backoff: one that
-        // reconnects cleanly after an hour should retry in one second next time,
-        // not sixty. A poll endpoint resets on its first good read instead
-        // (`runPollLoop` below).
-        if (adapter.mode === "push") {
+        // F1.2 security review M1: a poll endpoint's backoff resets on its
+        // first good read, not on connect. A gateway that accepts and then
+        // drops the socket (one at its connection limit) would otherwise be
+        // re-dialled every second for ever under the P10 restart, instead of
+        // backing off toward the §5 cap. A hybrid endpoint follows the poll
+        // rule (ADR 0016 Amendment 11 (b)): a UDP connect cannot fail.
+        const resetOnGoodRead = (): void => {
           attempt = 0;
-        }
-        logger.info("endpoint connected", {
-          endpointKey: plan.endpointKey,
-          protocol: plan.protocol,
-          devices: plan.bindings.length,
-          ...(adapter.mode === "poll" ? { pollIntervalMs: pollSleepMs(plan, adapter.defaultPollIntervalMs) } : {}),
-        });
-
-        if (adapter.mode === "push") {
-          await adapter.subscribe((samples) => {
-            accept(samples, controller);
-          });
-          await watchPushHealth(adapter, controller.signal);
-        } else {
-          // F1.2 security review M1: a poll endpoint's backoff resets on its
-          // first good read, not on connect. A gateway that accepts and then
-          // drops the socket (one at its connection limit) would otherwise be
-          // re-dialled every second for ever under the P10 restart, instead of
-          // backing off toward the §5 cap.
-          await runPollLoop(adapter, controller.signal, () => {
+        };
+        switch (adapter.mode) {
+          case "push":
+            // A successful connect resets a push endpoint's backoff: one that
+            // reconnects cleanly after an hour should retry in one second next
+            // time, not sixty.
             attempt = 0;
-          });
+            logConnected(undefined);
+            await adapter.subscribe((samples) => {
+              accept(samples, controller);
+            });
+            await watchPushHealth(adapter, controller.signal);
+            break;
+          case "poll":
+            logConnected(pollSleepMs(plan, adapter.defaultPollIntervalMs));
+            await runPollLoop(adapter, controller.signal, resetOnGoodRead);
+            break;
+          case "hybrid":
+            // Amendment 11 (b): the push sink, then the poll loop. Health and
+            // restart are the poll rules; `watchPushHealth` does not run, and
+            // a restart re-runs `connect` and `subscribe`. The sink goes
+            // through the same superseded-instance check as a push adapter's.
+            logConnected(pollSleepMs(plan, adapter.defaultPollIntervalMs));
+            await adapter.subscribe((samples) => {
+              accept(samples, controller);
+            });
+            await runPollLoop(adapter, controller.signal, resetOnGoodRead);
+            break;
+          default: {
+            // The `never` binding keeps the compile-time check; the error
+            // names the mode, not "[object Object]".
+            const unhandled: never = adapter;
+            assertNever((unhandled as { readonly mode: never }).mode);
+          }
         }
       } catch (error) {
         state = "disconnected";

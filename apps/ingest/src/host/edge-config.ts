@@ -20,6 +20,7 @@ import {
 } from "@bms/shared/ingest";
 import type { ZodIssue } from "zod";
 
+import { isHostPaced } from "../adapter/mode.js";
 import type { IngestAdapterFactory } from "../adapter/types.js";
 // `config.ts` stays the one reader of the plain-MQTT allow-list in apps/ingest (plan M16).
 import { DEFAULT_HEALTH_PORT, DEFAULT_STALE_AFTER_MS, positiveInt, readMqttPlaintextHosts } from "./config.js";
@@ -308,7 +309,8 @@ export function parseEdgeConfigFile(text: string, deps: EdgeFileDeps): readonly 
     }
     let rawConfig: Record<string, unknown> = entry.config;
     let pollIntervalMs: number | null = null;
-    if (factory.mode === "poll") {
+    // Poll and hybrid endpoints are host-paced (ADR 0016 Amendment 11 (b)).
+    if (isHostPaced(factory.mode)) {
       const { pollIntervalMs: interval, ...withoutInterval } = entry.config;
       rawConfig = withoutInterval;
       if (interval !== undefined && interval !== null) {
