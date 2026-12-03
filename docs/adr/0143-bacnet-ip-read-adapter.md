@@ -591,3 +591,49 @@ only when its `initiatingDeviceId` equals the binding's `deviceInstance`
 different instances on one address cannot both read in v1; that waits for
 the routed-addressing row (decision 6).
 
+
+## Build record (`F1.3`)
+
+### PR 2 — the dependency (2026-12-03)
+
+- **`@bacnet-js/client` 3.3.2**, exact, in `apps/ingest` `dependencies`.
+  Applied with `pnpm --filter ingest add @bacnet-js/client@3.3.2 --save-exact`
+  (run by the session at the owner's request in chat, 2026-12-03). Published
+  integrity
+  `sha512-hzMQg/4WthSwXpMQrJTIgf/SYk3fpDeJjrU4eyEzsZ48vyzWalKfGkAPsaOa8YI+Ni3dL2WjSQJpvVOg2+voFg==`.
+  Lockfile additions: the package, and `iconv-lite@0.6.3` (new; needs
+  `safer-buffer@2.1.2`, already present). `debug` resolves to `4.4.3`,
+  already present. Nothing else changed.
+- **S1, import shape** (Node 22 ESM — the session's container; the repository pins Node ≥ 24.22.1, so a re-check on 24 is owed with PR 6's first local run; `tsc` 5.7 with `module: NodeNext`):
+  the default import is the CommonJS exports object, so the class is
+  `(await import("@bacnet-js/client")).default.default`; write
+  `import bacnet from "@bacnet-js/client"; const BACnetClient = bacnet.default;`.
+  `new BACnetClient(...)` on the bare default import is TS2351. Every enum
+  (`ObjectType`, `PropertyIdentifier`, `ErrorClass`, `ErrorCode`,
+  `AbortReason`, `RejectReason`, `StatusFlags`, `ApplicationTag`,
+  `ASN1_ARRAY_ALL`, …) resolves as a named import. A property reference
+  needs an `index` (`{ id, index: ASN1_ARRAY_ALL }`).
+- **S2, an injected transport on port 0** (decision 5): confirmed. The
+  client calls `open()` (from its constructor), `on("message" | "error" |
+  "listening")`, `send(buffer, length, receiver?)` (the second argument is
+  the byte length), `getMaxPayload()` and `close()` on `ClientOptions.transport`.
+  Our `node:dgram` `udp4` socket bound to port 0 received the device's
+  ReadPropertyMultiple reply on its ephemeral port (3 ms on loopback), and a
+  plain socket held 47808 throughout, so nothing in the client binds it.
+  The `message` event's sender string is `"<ip>:<port>"`, or the bare
+  `"<ip>"` when the port is 47808; the client drops a service request whose
+  sender string is exactly `"127.0.0.1"` (`client.js:262`), so a test device
+  never listens on 47808 on loopback.
+- **S3, failures** (each a plain `Error`, no fields): an Error PDU is
+  `"BacnetError - Class:<c> - Code:<n>"`; no answer is `"ERR_TIMEOUT"`
+  after up to about twice `apduTimeout` (one shared sweep timer; 598 ms at
+  500); a property error inside a ReadPropertyMultiple acknowledgement
+  decodes as a value of `type 105` (`ApplicationTag.ERROR`) carrying
+  `{ errorClass, errorCode }`; an Abort (reason 4) is
+  `"BacnetAbort - Reason:4"` and a **Reject (reason 9) is
+  `"BacnetAbort - Reason:9"`** — the client decodes both through one
+  path, confirming decision 8's rule by number. The library has no API to
+  send a Reject or an Abort; the spike built them by hand. `close()` rejects
+  pending requests with `ERR_TIMEOUT`, not a closed error (read, not run).
+- **S4, COV against `bacserv`**: not run here (no Docker in the session's
+  container). Owed before PR 6's COV half, with the plan's stop rule (P4).

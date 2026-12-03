@@ -184,6 +184,9 @@ importers:
 
   apps/ingest:
     dependencies:
+      '@bacnet-js/client':
+        specifier: 3.3.2
+        version: 3.3.2
       '@bms/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -587,6 +590,10 @@ packages:
   '@babel/types@7.29.8':
     resolution: {integrity: sha512-Vj1jF3cPfxg7OAfoI7QnVKLoILlm2JF9pnVHrX8qx7AHMiYWT+NDAA7jChlNgRS4WTLc/fD1lXLmPixluj+3Gg==}
     engines: {node: '>=6.9.0'}
+
+  '@bacnet-js/client@3.3.2':
+    resolution: {integrity: sha512-hzMQg/4WthSwXpMQrJTIgf/SYk3fpDeJjrU4eyEzsZ48vyzWalKfGkAPsaOa8YI+Ni3dL2WjSQJpvVOg2+voFg==}
+    engines: {node: '>= 20'}
 
   '@balena/dockerignore@1.0.2':
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
@@ -3754,6 +3761,10 @@ packages:
     resolution: {integrity: sha512-v3MXnZAcvnywkTUEZomIActle7RXXeedOR31wwl7VlyoXO4Qi9arvSenNQWne1TcRwhCL1HwLI21bEqdpj8/rA==}
     engines: {node: '>=0.10.0'}
 
+  iconv-lite@0.6.3:
+    resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
+    engines: {node: '>=0.10.0'}
+
   ieee754@1.2.1:
     resolution: {integrity: sha512-dcyqhDvX1C46lXZcVqCpK+FtMRQVdIMN6/Df5js2zouUsqG7I6sFxitIC+7KYK29KdXOLHdu9zL4sFnoVQnqaA==}
 
@@ -5888,6 +5899,13 @@ snapshots:
     dependencies:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
+
+  '@bacnet-js/client@3.3.2':
+    dependencies:
+      debug: 4.4.3
+      iconv-lite: 0.6.3
+    transitivePeerDependencies:
+      - supports-color
 
   '@balena/dockerignore@1.0.2': {}
 
@@ -9103,6 +9121,10 @@ snapshots:
       - supports-color
 
   iconv-lite@0.4.24:
+    dependencies:
+      safer-buffer: 2.1.2
+
+  iconv-lite@0.6.3:
     dependencies:
       safer-buffer: 2.1.2
 
