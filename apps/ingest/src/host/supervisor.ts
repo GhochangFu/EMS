@@ -1,6 +1,13 @@
 import type { IngestProtocol, SourceSample } from "@bms/shared/ingest";
 
-import type { AdapterLogger, IngestAdapter, IngestAdapterFactory } from "../adapter/types.js";
+import { assertNever } from "../adapter/mode.js";
+import type {
+  AdapterLogger,
+  HybridIngestAdapter,
+  IngestAdapter,
+  IngestAdapterFactory,
+  PollIngestAdapter,
+} from "../adapter/types.js";
 import { backoffDelayMs, DEFAULT_BACKOFF, type BackoffPolicy } from "@bms/shared/ingest";
 import type { EndpointPlan } from "./bindings.js";
 import type { BufferedSegment, DiskBufferHandle } from "./disk-buffer.js";
@@ -459,11 +466,16 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
   }
 
-  /** Poll mode: the host drives, and never overlaps two reads. */
-  async function runPollLoop(adapter: IngestAdapter, signal: AbortSignal, onReadSucceeded: () => void): Promise<void> {
-    if (adapter.mode !== "poll") {
-      return;
-    }
+  /**
+   * Poll and hybrid mode: the host drives, and never overlaps two reads. Typed
+   * to the two host-paced modes, so it cannot be handed a push adapter and
+   * return at once (ADR 0016 Amendment 11 (b)).
+   */
+  async function runPollLoop(
+    adapter: PollIngestAdapter<unknown, unknown> | HybridIngestAdapter<unknown, unknown>,
+    signal: AbortSignal,
+    onReadSucceeded: () => void,
+  ): Promise<void> {
     for (;;) {
       if (stopped || signal.aborted) {
         return;
@@ -516,6 +528,16 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
     }
   }
 
+  /** The "endpoint connected" line; a host-paced endpoint's carries its resolved interval. */
+  function logConnected(pollIntervalMs: number | undefined): void {
+    logger.info("endpoint connected", {
+      endpointKey: plan.endpointKey,
+      protocol: plan.protocol,
+      devices: plan.bindings.length,
+      ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
+    });
+  }
+
   async function superviseLoop(): Promise<void> {
     let attempt = 0;
     while (!stopped) {
@@ -541,34 +563,44 @@ export function createSupervisor(deps: SupervisorDeps): Supervisor {
 
         state = "connected";
         detail = undefined;
-        // A successful connect resets a push endpoint's backoff: one that
-        // reconnects cleanly after an hour should retry in one second next time,
-        // not sixty. A poll endpoint resets on its first good read instead
-        // (`runPollLoop` below).
-        if (adapter.mode === "push") {
+        // F1.2 security review M1: a poll endpoint's backoff resets on its
+        // first good read, not on connect. A gateway that accepts and then
+        // drops the socket (one at its connection limit) would otherwise be
+        // re-dialled every second for ever under the P10 restart, instead of
+        // backing off toward the §5 cap. A hybrid endpoint follows the poll
+        // rule (ADR 0016 Amendment 11 (b)): a UDP connect cannot fail.
+        const resetOnGoodRead = (): void => {
           attempt = 0;
-        }
-        logger.info("endpoint connected", {
-          endpointKey: plan.endpointKey,
-          protocol: plan.protocol,
-          devices: plan.bindings.length,
-          ...(adapter.mode === "poll" ? { pollIntervalMs: pollSleepMs(plan, adapter.defaultPollIntervalMs) } : {}),
-        });
-
-        if (adapter.mode === "push") {
-          await adapter.subscribe((samples) => {
-            accept(samples, controller);
-          });
-          await watchPushHealth(adapter, controller.signal);
-        } else {
-          // F1.2 security review M1: a poll endpoint's backoff resets on its
-          // first good read, not on connect. A gateway that accepts and then
-          // drops the socket (one at its connection limit) would otherwise be
-          // re-dialled every second for ever under the P10 restart, instead of
-          // backing off toward the §5 cap.
-          await runPollLoop(adapter, controller.signal, () => {
+        };
+        switch (adapter.mode) {
+          case "push":
+            // A successful connect resets a push endpoint's backoff: one that
+            // reconnects cleanly after an hour should retry in one second next
+            // time, not sixty.
             attempt = 0;
-          });
+            logConnected(undefined);
+            await adapter.subscribe((samples) => {
+              accept(samples, controller);
+            });
+            await watchPushHealth(adapter, controller.signal);
+            break;
+          case "poll":
+            logConnected(pollSleepMs(plan, adapter.defaultPollIntervalMs));
+            await runPollLoop(adapter, controller.signal, resetOnGoodRead);
+            break;
+          case "hybrid":
+            // Amendment 11 (b): the push sink, then the poll loop. Health and
+            // restart are the poll rules; `watchPushHealth` does not run, and
+            // a restart re-runs `connect` and `subscribe`. The sink goes
+            // through the same superseded-instance check as a push adapter's.
+            logConnected(pollSleepMs(plan, adapter.defaultPollIntervalMs));
+            await adapter.subscribe((samples) => {
+              accept(samples, controller);
+            });
+            await runPollLoop(adapter, controller.signal, resetOnGoodRead);
+            break;
+          default:
+            assertNever(adapter);
         }
       } catch (error) {
         state = "disconnected";
