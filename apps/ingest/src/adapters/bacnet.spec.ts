@@ -15,6 +15,7 @@ import type {
   BacnetNotification,
   BacnetObjectRef,
   BacnetReadMultipleResult,
+  BacnetReadResult,
   BacnetTransport,
 } from "./bacnet-transport.js";
 
@@ -52,6 +53,8 @@ export class FakeBacnet {
   /** Results the next ReadPropertyMultiple calls return instead of values, first first. */
   rpmQueue: BacnetReadMultipleResult[] = [];
   identityInstance = INSTANCE;
+  /** When set, the wildcard Device read returns this instead of the instance. */
+  identityResult: BacnetReadResult | null = null;
   covAnswers = new Map<string, BacnetAckResult>();
   cancelHangs = false;
   openFails = false;
@@ -136,6 +139,7 @@ export class FakeBacnet {
         if (object.objectType === "device") {
           this.calls.push({ op: "identity" });
           if (this.silent) return { kind: "timeout" };
+          if (this.identityResult !== null) return this.identityResult;
           return { kind: "value", datum: { kind: "object", objectType: "device", objectInstance: this.identityInstance } };
         }
         this.calls.push({ op: "rp", object: keyOf(object), property });
@@ -489,13 +493,57 @@ export async function assertADeviceInstanceMismatchMarksPointsBad(): Promise<voi
   expect(byKey(await adapter.poll())).toEqual({ "D/flow": "bad", "D/press": "bad", "D/temp": "bad" });
   expect(fake.ops("rpm")).toHaveLength(0);
   expect(fake.ops("subscribe")).toHaveLength(0);
-  expect(lines.filter((l) => l.includes("instance mismatch"))).toHaveLength(1);
+  expect(lines.filter((l) => l.includes("identity not confirmed"))).toEqual([
+    'warn bacnet device identity not confirmed {"deviceKey":"D","reason":"mismatch","expected":1234,"found":77}',
+  ]);
   fake.identityInstance = INSTANCE;
   expect(byKey(await adapter.poll())).toEqual({ "D/flow": 0, "D/press": 36.5, "D/temp": 21.5 });
   // Matched: the identity is not asked again.
   await adapter.poll();
   expect(fake.ops("identity")).toHaveLength(3);
   await adapter.disconnect();
+}
+
+/**
+ * B16 — owner ruling 2026-12-03 (ADR 0143 Amendment 2 to come): only a matching
+ * identity answer lets a device read good. An Error PDU, a Reject or Abort, a
+ * property error, an answer that is not a Device identifier, or a timeout marks
+ * the binding's points bad, is logged once, and is asked again next poll.
+ */
+export async function assertAnUnconfirmedIdentityMarksPointsBad(): Promise<void> {
+  const outcomes: [string, BacnetReadResult][] = [
+    ["error-2-32", { kind: "error", errorClass: 2, errorCode: 32 }],
+    ["reject-or-abort-9", { kind: "reject-or-abort", reason: 9 }],
+    ["property-error", { kind: "value", datum: { kind: "property-error", errorClass: 2, errorCode: 32 } }],
+    ["other", { kind: "value", datum: { kind: "other" } }],
+    ["other", { kind: "value", datum: { kind: "object", objectType: "analog-value", objectInstance: 1234 } }],
+    ["timeout", { kind: "timeout" }],
+  ];
+  for (const [reason, result] of outcomes) {
+    const fake = new FakeBacnet();
+    seed(fake, 1);
+    fake.identityResult = result;
+    const { adapter, lines } = await connected(fake, [binding("D", deviceOf(1))]);
+    for (let poll = 0; poll < 2; poll += 1) {
+      if (result.kind === "timeout") {
+        // Nothing answered: the poll rejects (decision 9) and reads nothing else.
+        await expect(adapter.poll(), reason).rejects.toThrow("no BACnet device answered");
+      } else {
+        expect(byKey(await adapter.poll()), reason).toEqual({ "D/flow": "bad", "D/press": "bad", "D/temp": "bad" });
+        expect(adapter.health().state, reason).toBe("connected");
+      }
+    }
+    expect(fake.ops("rpm"), reason).toHaveLength(0);
+    expect(fake.ops("subscribe"), reason).toHaveLength(0);
+    expect(fake.ops("identity"), reason).toHaveLength(2);
+    expect(lines.filter((l) => l.includes("identity not confirmed")), reason).toEqual([
+      `warn bacnet device identity not confirmed {"deviceKey":"D","reason":"${reason}"}`,
+    ]);
+    fake.identityResult = null;
+    expect(byKey(await adapter.poll()), reason).toEqual({ "D/flow": 0, "D/press": 36.5, "D/temp": 21.5 });
+    expect(lines.some((l) => l.includes("bacnet device identity confirmed")), reason).toBe(true);
+    await adapter.disconnect();
+  }
 }
 
 /** B13 — the lifetime follows the measured interval; above 1,200 s nothing is subscribed. */

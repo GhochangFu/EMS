@@ -87,7 +87,10 @@ type DeviceState = {
   readonly deviceInstance: number;
   /** The read set, in profile order. */
   readonly points: readonly BacnetPoint[];
-  identity: "unchecked" | "matched" | "mismatched";
+  /** Only `matched` reads (owner ruling 2026-12-03, ADR 0143 Amendment 2 to come). */
+  identity: "unchecked" | "matched" | "unconfirmed";
+  /** Whether "identity not confirmed" was logged since the last match: once per device. */
+  identityWarned: boolean;
   /** The reason the last failed read was logged under, so a failure and a recovery each log once. */
   failing: string | null;
 };
@@ -197,30 +200,39 @@ export function createBacnetAdapter(
     }
   };
 
-  /** Identity (Amendment 1 (c)). Returns whether the device answered and whether to read it. */
+  /**
+   * Identity (Amendment 1 (c); owner ruling 2026-12-03, ADR 0143 Amendment 2 to
+   * come): only an answer naming the Device object with the binding's instance
+   * lets the device read. Any other outcome (a mismatch, an Error PDU, a Reject
+   * or Abort, a property error, any other value, a timeout) marks its points
+   * bad, is logged once per device, and is asked again on the next poll.
+   * Returns whether the device answered and whether to read it.
+   */
   async function checkIdentity(l: BacnetLink, device: DeviceState): Promise<{ answered: boolean; read: boolean } | "closed"> {
     const result = await l.readProperty({ objectType: "device", objectInstance: BACNET_WILDCARD_INSTANCE }, "object-identifier");
     if (result.kind === "closed") return "closed";
-    if (!answered(result)) {
-      logFailure(device, reasonOf(result as BacnetFailure));
-      return { answered: false, read: false };
-    }
-    if (result.kind === "value" && result.datum.kind === "object" && result.datum.objectType === "device") {
+    let why: Record<string, unknown>;
+    if (result.kind !== "value") {
+      why = { reason: reasonOf(result) };
+    } else if (result.datum.kind === "object" && result.datum.objectType === "device") {
       if (result.datum.objectInstance === device.deviceInstance) {
-        if (device.identity === "mismatched") {
-          context?.logger.info("bacnet device instance matched", { deviceKey: device.deviceKey });
+        if (device.identityWarned) {
+          device.identityWarned = false;
+          context?.logger.info("bacnet device identity confirmed", { deviceKey: device.deviceKey });
         }
         device.identity = "matched";
-      } else if (device.identity !== "mismatched") {
-        device.identity = "mismatched";
-        context?.logger.warn("bacnet device instance mismatch", {
-          deviceKey: device.deviceKey,
-          expected: device.deviceInstance,
-          found: result.datum.objectInstance,
-        });
+        return { answered: true, read: true };
       }
+      why = { reason: "mismatch", expected: device.deviceInstance, found: result.datum.objectInstance };
+    } else {
+      why = { reason: result.datum.kind === "property-error" ? "property-error" : "other" };
     }
-    return { answered: true, read: device.identity !== "mismatched" };
+    device.identity = "unconfirmed";
+    if (!device.identityWarned) {
+      device.identityWarned = true;
+      context?.logger.warn("bacnet device identity not confirmed", { deviceKey: device.deviceKey, ...why });
+    }
+    return { answered: answered(result), read: false };
   }
 
   /** One point by two ReadProperty requests: the fallback of decision 8. */
@@ -363,6 +375,7 @@ export function createBacnetAdapter(
         deviceInstance: binding.device.deviceInstance,
         points: bacnetReadSet(binding.device.points, binding.sourceKeys),
         identity: "unchecked",
+        identityWarned: false,
         failing: null,
       }));
       const opened = await transport.open({

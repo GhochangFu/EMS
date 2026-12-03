@@ -7,6 +7,7 @@ import {
   assertADeviceInstanceMismatchMarksPointsBad,
   assertALostSocketOrFailedOpenIsReported,
   assertAllSilentRejectsEvenWithANotification,
+  assertAnUnconfirmedIdentityMarksPointsBad,
   assertAPropertyErrorOrATimeoutFailsOnlyItsPoint,
   assertARefusalChangesTheReadModeInThePoll,
   assertCovRefusalsAreJudgedByCode,
@@ -67,6 +68,9 @@ describe("bacnet adapter (F1.3, plan T6.4)", () => {
   });
   it("B12 a device instance mismatch marks the points bad", async () => {
     await assertADeviceInstanceMismatchMarksPointsBad();
+  });
+  it("B16 any identity answer but a match marks the points bad (owner ruling 2026-12-03)", async () => {
+    await assertAnUnconfirmedIdentityMarksPointsBad();
   });
   it("B13 the lifetime follows the measured interval", async () => {
     await assertTheLifetimeFollowsTheMeasuredInterval();
