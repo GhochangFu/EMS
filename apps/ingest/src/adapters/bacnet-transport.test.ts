@@ -2,6 +2,7 @@ import { describe, it } from "vitest";
 
 import {
   assertAFailedLookupOrBindRejectsOpen,
+  assertAReplyFromAnotherPeerIsDropped,
   assertASocketErrorReachesTheListener,
   assertCloseClosesTheSocketOnce,
   assertCovRoundTripsInOurTerms,
@@ -33,6 +34,9 @@ describe("F1.3 — the BACnet transport (plan T6.3, ADR 0143 decision 5)", () =>
   });
   it("R7 subscribes, decodes a notification and cancels", async () => {
     await assertCovRoundTripsInOurTerms();
+  });
+  it("R9 drops a reply from any peer but the device (security review B1)", async () => {
+    await assertAReplyFromAnotherPeerIsDropped();
   });
   it("R8 decodes the values captured from bacserv", () => {
     assertTheS4CapturedValuesDecode();

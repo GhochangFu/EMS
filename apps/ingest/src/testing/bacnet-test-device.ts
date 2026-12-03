@@ -1,5 +1,6 @@
 import bacnet, {
   ApplicationTag,
+  ASN1_ARRAY_ALL,
   ConfirmedServiceChoice,
   NpduControlPriority,
   ObjectType,
@@ -92,6 +93,14 @@ export type BacnetTestDevice = {
   answer: BacnetTestAnswer;
   /** When true, nothing is answered at all. */
   silent: boolean;
+  /** Who sent each ReadPropertyMultiple, and its invoke id, in order: what a forger would need. */
+  readonly rpmSenders: { readonly sender: string; readonly invokeId: number }[];
+  /**
+   * Sends a ReadPropertyMultiple acknowledgement with every object's values to
+   * `receiver` under `invokeId`, unasked: a forged reply from this device's
+   * address, for the transport's peer filter (PR 6 security review B1).
+   */
+  replyAs(receiver: string, invokeId: number): void;
   /** Sends an unconfirmed COV notification for one object to each of its subscribers. */
   notify(objectType: BacnetObjectType, objectInstance: number): void;
   close(): Promise<void>;
@@ -147,6 +156,20 @@ export async function startBacnetTestDevice(options: BacnetTestDeviceOptions): P
     subscriptions: new Map(),
     answer: { kind: "values" },
     silent: false,
+    rpmSenders: [],
+    replyAs(receiver, invokeId) {
+      client.readPropertyMultipleResponse(
+        { address: receiver },
+        invokeId,
+        device.objects.map((object) => ({
+          objectId: { type: OBJECT_TYPE_IDS[object.objectType], instance: object.objectInstance },
+          values: [
+            { property: { id: PropertyIdentifier.PRESENT_VALUE, index: ASN1_ARRAY_ALL }, value: [presentValueOf(object)] },
+            { property: { id: PropertyIdentifier.STATUS_FLAGS, index: ASN1_ARRAY_ALL }, value: [statusFlagsOf(object)] },
+          ],
+        })),
+      );
+    },
     notify(objectType, objectInstance) {
       const object = find(OBJECT_TYPE_IDS[objectType], objectInstance);
       if (object === undefined) return;
@@ -175,6 +198,7 @@ export async function startBacnetTestDevice(options: BacnetTestDeviceOptions): P
     const invokeId = content.invokeId ?? 0;
     const specs = content.payload.properties;
     device.requests.push({ service: "readPropertyMultiple", objects: specs.length });
+    device.rpmSenders.push({ sender: receiver.address ?? "", invokeId });
     if (device.silent || device.answer.kind === "silent") return;
     if (device.answer.kind === "error") {
       client.errorResponse(receiver, ConfirmedServiceChoice.READ_PROPERTY_MULTIPLE, invokeId, device.answer.errorClass, device.answer.errorCode);

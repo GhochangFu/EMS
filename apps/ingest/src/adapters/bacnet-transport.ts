@@ -185,15 +185,27 @@ export function bacnetPeerAddress(address: string, port: number): string {
  * The six members the library calls on `ClientOptions.transport` (plan M16),
  * over our socket bound to `bindAddress:bindPort`. Exported for the loopback
  * test device; it carries no library type.
+ *
+ * **`peer`** (security review B1): the library matches a reply to a pending
+ * request by invoke id alone, from any sender, so anything that can reach our
+ * port could answer for the device. With `peer` set, every datagram whose
+ * sender is not exactly that address and port is dropped before the library
+ * sees it. The adapter always sets it; the test device, which answers anyone,
+ * leaves it unset.
  */
 export class BacnetLibraryTransport extends EventEmitter {
   constructor(
     private readonly socket: BacnetUdpSocket,
     private readonly bindAddress: string,
     private readonly bindPort: number,
+    peer?: string,
   ) {
     super();
-    socket.onMessage((data, from) => this.emit("message", data, bacnetPeerAddress(from.address, from.port)));
+    socket.onMessage((data, from) => {
+      const sender = bacnetPeerAddress(from.address, from.port);
+      if (peer !== undefined && sender !== peer) return;
+      this.emit("message", data, sender);
+    });
     socket.onError((error) => this.emit("error", error));
     socket.onListening(() => this.emit("listening"));
   }
@@ -453,8 +465,9 @@ export function createBacnetTransport(deps: {
       } catch {
         throw new BacnetLookupError();
       }
+      const peer = bacnetPeerAddress(resolved, options.port);
       const socket = deps.socketFactory();
-      const transport = new BacnetLibraryTransport(socket, "0.0.0.0", 0);
+      const transport = new BacnetLibraryTransport(socket, "0.0.0.0", 0, peer);
       let client: Client | undefined;
       await new Promise<void>((resolve, reject) => {
         let settled = false;
@@ -478,7 +491,7 @@ export function createBacnetTransport(deps: {
         client?.close();
         throw error;
       });
-      return new Link(client as Client, socket, bacnetPeerAddress(resolved, options.port), options.retries);
+      return new Link(client as Client, socket, peer, options.retries);
     },
   };
 }

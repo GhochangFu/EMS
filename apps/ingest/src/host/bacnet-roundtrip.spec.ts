@@ -165,6 +165,42 @@ export async function assertTheEdgeWiringReadsEveryPoint(): Promise<void> {
   }
 }
 
+/**
+ * Security review B1, end to end: while the device is silent, a second socket
+ * on loopback answers each of its pending reads with the right invoke id. The
+ * transport drops them, so the poll still finds no answer and reads disconnected.
+ */
+export async function assertAForgedReplyDuringASilentPollIsNotAnAnswer(): Promise<void> {
+  const device = await start();
+  const forger = await start();
+  const { supervisor, batches } = run(lookupAdapter("bacnet") as IngestAdapterFactory, cloudPlan(device.port, 1_000));
+  let forged = 0;
+  let watching = true;
+  const forge = async () => {
+    while (watching) {
+      while (forged < device.rpmSenders.length) {
+        const { sender, invokeId } = device.rpmSenders[forged] as { sender: string; invokeId: number };
+        forged += 1;
+        if (device.silent) forger.replyAs(sender, invokeId);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  const forging = forge();
+  try {
+    await until(() => batches.length > 0, "a first batch");
+    device.silent = true;
+    await until(() => supervisor.health().state === "disconnected", "the endpoint to read disconnected despite the forged replies");
+    expect(forged).toBeGreaterThanOrEqual(2);
+  } finally {
+    watching = false;
+    await forging;
+    await supervisor.stop();
+    await forger.close();
+    await device.close();
+  }
+}
+
 export async function assertAStoppedDeviceIsReconnected(): Promise<void> {
   let device = await start();
   const port = device.port;

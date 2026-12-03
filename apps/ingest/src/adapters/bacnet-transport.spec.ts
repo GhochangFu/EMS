@@ -313,6 +313,41 @@ export async function assertCovRoundTripsInOurTerms(): Promise<void> {
   }
 }
 
+async function turns(ready: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !ready(); i += 1) await new Promise((resolve) => setImmediate(resolve));
+  if (!ready()) throw new Error("condition never held");
+}
+
+/**
+ * R9 — security review B1: the library matches a reply to a pending request by
+ * invoke id alone, from any sender. A reply from any address but the device's
+ * is dropped before the library sees it, so a forged acknowledgement leaves the
+ * read timed out (not answered).
+ */
+export async function assertAReplyFromAnotherPeerIsDropped(): Promise<void> {
+  const { net, device, link } = await setUp({ retries: 0, timeoutMs: 50 });
+  const forgers = [
+    await startBacnetTestDevice({ deviceInstance: 1234, bindAddress: DEVICE_IP, port: 47_900, socketFactory: net.factory, objects: device.objects }),
+    await startBacnetTestDevice({ deviceInstance: 1234, bindAddress: "192.0.2.66", port: 47_901, socketFactory: net.factory, objects: device.objects }),
+  ];
+  try {
+    device.silent = true;
+    for (const [i, forger] of forgers.entries()) {
+      const pending = link.readPropertyMultiple([{ objectType: "analog-value", objectInstance: 1 }]);
+      await turns(() => device.rpmSenders.length === i + 1);
+      const { sender, invokeId } = device.rpmSenders[i] as { sender: string; invokeId: number };
+      forger.replyAs(sender, invokeId);
+      expect(await pending, `forger ${i}`).toEqual({ kind: "timeout" });
+    }
+    // The device itself is still heard.
+    device.silent = false;
+    expect((await link.readPropertyMultiple([{ objectType: "analog-value", objectInstance: 1 }])).kind).toBe("values");
+  } finally {
+    for (const forger of forgers) await forger.close();
+    await tearDown(link, device);
+  }
+}
+
 /** R8 — the values bacserv sent in spike S4 decode to our terms. */
 export function assertTheS4CapturedValuesDecode(): void {
   // `values[].value` of the captured AV 1 notification (s4-results.md).
