@@ -2,6 +2,7 @@ import { expect } from "vitest";
 
 import { onboardingProtocolSchema } from "./contracts/onboarding";
 import { mqttDraftConfigSchema } from "./ingest-adapters/mqtt";
+import { bacnetDraftConfigSchema } from "./ingest-bacnet";
 import { modbusDraftConfigSchema } from "./ingest-modbus";
 // Entered at the module itself, not through `./ingest`: no runtime import cycle
 // remains (`F3.24a` review), so the catalog builds in any entry order.
@@ -97,12 +98,12 @@ export function assertOneEntryPerOnboardingProtocolInDeclarationOrder(): void {
   expect(codes).toEqual(["mqtt", "simulator", "catalog", "modbus_tcp", "bacnet", "opc_ua", "snmp", "rest_poller"]);
 }
 
-/** C2 — `ingestWired` is derived from the wired list: MQTT and, since `F1.2`, Modbus TCP. */
+/** C2 — `ingestWired` is derived from the wired list: MQTT, Modbus TCP (`F1.2`) and BACnet/IP (`F1.3`). */
 export function assertIngestWiredIsDerivedFromTheWiredList(): void {
   for (const e of PROTOCOL_CATALOG) {
     expect(e.ingestWired, e.code).toBe((INGEST_WIRED_PROTOCOLS as readonly string[]).includes(e.code));
   }
-  expect([...INGEST_WIRED_PROTOCOLS]).toEqual(["mqtt", "modbus_tcp"]);
+  expect([...INGEST_WIRED_PROTOCOLS]).toEqual(["mqtt", "modbus_tcp", "bacnet"]);
 }
 
 /** C3 — no protocol supports discovery until `F1.4` or `F1.5` flips one. */
@@ -130,8 +131,8 @@ export function assertNoCatalogKeyIsACredentialKey(): void {
 }
 
 /**
- * C5 — MQTT and Modbus TCP carry their shared draft schemas by identity; every
- * other protocol accepts any config.
+ * C5 — MQTT, Modbus TCP and BACnet/IP carry their shared draft schemas by
+ * identity; every other protocol accepts any config.
  */
 export function assertTheMqttEntryCarriesTheDraftSchema(): void {
   expect(protocolCatalogEntry("mqtt").draftConfigSchema).toBe(mqttDraftConfigSchema);
@@ -140,7 +141,13 @@ export function assertTheMqttEntryCarriesTheDraftSchema(): void {
   // F1.2: the example parses, and the old flat shape (unitId at the top) does not.
   expect(modbus.draftConfigSchema.safeParse(modbus.exampleConfig).success).toBe(true);
   expect(modbus.draftConfigSchema.safeParse({ host: "127.0.0.1", port: 502, unitId: 1 }).success).toBe(false);
-  for (const e of PROTOCOL_CATALOG.filter((x) => x.code !== "mqtt" && x.code !== "modbus_tcp")) {
+  // F1.3 (ADR 0143 decision 11a): the same for BACnet, whose device instance moved under `device`.
+  const bacnet = protocolCatalogEntry("bacnet");
+  expect(bacnet.draftConfigSchema).toBe(bacnetDraftConfigSchema);
+  expect(bacnet.draftConfigSchema.safeParse(bacnet.exampleConfig).success).toBe(true);
+  expect(bacnet.draftConfigSchema.safeParse({ host: "127.0.0.1", port: 47808, deviceInstance: 1 }).success).toBe(false);
+  expect(bacnet.draftConfigSchema.safeParse({ anything: 1 }).success).toBe(false);
+  for (const e of PROTOCOL_CATALOG.filter((x) => !x.ingestWired)) {
     expect(e.draftConfigSchema.safeParse({ anything: 1 }).success, e.code).toBe(true);
   }
 }
@@ -154,7 +161,7 @@ export function assertDescribeProtocolIsJsonSafe(): void {
   }
 }
 
-/** C7 — MQTT needs a topic and may take host and port; no unwired protocol requires a field. */
+/** C7 — MQTT needs a topic; Modbus TCP and BACnet/IP need a host; no unwired protocol requires a field. */
 export function assertRequiredFieldsAreRequiredByTheDraftSchemaOnlyWhereItSaysSo(): void {
   const mqtt = protocolCatalogEntry("mqtt");
   expect(mqtt.requiredFields).toEqual(["topic"]);
@@ -162,6 +169,9 @@ export function assertRequiredFieldsAreRequiredByTheDraftSchemaOnlyWhereItSaysSo
   const modbus = protocolCatalogEntry("modbus_tcp");
   expect(modbus.requiredFields).toEqual(["host"]);
   expect(modbus.draftConfigSchema.safeParse({ port: 502 }).success).toBe(false);
+  const bacnet = protocolCatalogEntry("bacnet");
+  expect(bacnet.requiredFields).toEqual(["host"]);
+  expect(bacnet.draftConfigSchema.safeParse({ port: 47808 }).success).toBe(false);
   for (const e of PROTOCOL_CATALOG.filter((x) => !x.ingestWired)) {
     expect(e.requiredFields, e.code).toEqual([]);
   }
@@ -180,6 +190,18 @@ export function assertTheModelIsNotOfferedAProfileId(): void {
     host: "meter",
     profileId: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
     device: { unitId: 1 },
+  });
+  expect(accepted.success).toBe(true);
+}
+
+/** C8 twin — `F1.3`: the BACnet entry offers the model no `profileId` either; the schema still takes one. */
+export function assertTheModelIsNotOfferedABacnetProfileId(): void {
+  const view = describeProtocol(protocolCatalogEntry("bacnet"));
+  expect(JSON.stringify(view)).not.toContain("profileId");
+  const accepted = bacnetDraftConfigSchema.safeParse({
+    host: "controller.site",
+    profileId: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b",
+    device: { deviceInstance: 1234 },
   });
   expect(accepted.success).toBe(true);
 }

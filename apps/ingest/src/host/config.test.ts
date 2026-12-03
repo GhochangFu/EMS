@@ -7,6 +7,7 @@ import {
   runCredentialKeyVersionZeroRefusedTests,
   runDeviceHealthConfigTests,
   runHostConfigTests,
+  runBacnetHostsConfigTests,
   runModbusTcpHostsConfigTests,
   runMqttPlaintextHostsConfigTests,
   runNotifyLiveWindowConfigTests,
@@ -42,6 +43,10 @@ describe("host config", () => {
 
   it("parses MODBUS_TCP_HOSTS and refuses to boot on a bad entry (ADR 0141 decision 22)", () => {
     runModbusTcpHostsConfigTests();
+  });
+
+  it("parses BACNET_HOSTS and refuses to boot on a bad entry (ADR 0143 decision 10)", () => {
+    runBacnetHostsConfigTests();
   });
 
   it("bounds INGEST_NOTIFY_LIVE_WINDOW_MS to 60 s – 15 min and refuses to boot outside (ADR 0123)", () => {

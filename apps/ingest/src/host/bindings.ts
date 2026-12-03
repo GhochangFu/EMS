@@ -2,10 +2,8 @@ import {
   INGEST_PROTOCOLS,
   MQTT_BUILTIN_PAYLOAD_FORMAT_CODE,
   mqttPayloadFormatDefinitionSchema,
-  modbusTcpHostAllowed,
   mqttPlaintextDecision,
   type IngestProtocol,
-  type ModbusTcpHostAllowList,
 } from "@bms/shared/ingest";
 
 import { isHostPaced } from "../adapter/mode.js";
@@ -18,6 +16,7 @@ import {
 } from "./binding-targets.js";
 import type { PointIndex, PointTarget } from "./normaliser.js";
 import { keyVersionDetail, narrowCredentials } from "./binding-credentials.js";
+import { pollHostRefusal, type PollHostLists } from "./poll-host-guard.js";
 import { combineEndpointPollIntervals, resolveRtuPollInterval, type PollIntervalLevel } from "./poll-interval.js";
 import {
   configFingerprint,
@@ -347,6 +346,11 @@ export type MqttConnectionResolver = (configRow: {
   credentialSource: "db" | "env";
 };
 
+/**
+ * What the planner is given. `PollHostLists` adds `MODBUS_TCP_HOSTS` and
+ * `BACNET_HOSTS`, parsed (ADR 0141 decision 22, ADR 0143 decision 10): an
+ * absent list dials nothing.
+ */
 export type PlanOptions = {
   /** Registry lookup. Passing it in keeps this module independent of `registry.ts`. */
   readonly lookup: (protocol: IngestProtocol) => IngestAdapterFactory | undefined;
@@ -371,9 +375,7 @@ export type PlanOptions = {
    * set — fail closed: no `tls: false` RTU is served.
    */
   readonly mqttPlaintextHosts?: ReadonlySet<string>;
-  /** `MODBUS_TCP_HOSTS`, parsed (ADR 0141 decision 22). Absent dials no Modbus host — fail closed. */
-  readonly modbusTcpHosts?: ModbusTcpHostAllowList;
-};
+} & PollHostLists;
 
 /**
  * The identity of one supervised endpoint: `(protocol, endpointKey)`.
@@ -393,8 +395,6 @@ export function endpointGroupKey(protocol: IngestProtocol, endpointKey: string):
   return `${protocol}\u0000${endpointKey}`;
 }
 
-const NO_HOSTS: ModbusTcpHostAllowList = { names: new Set(), ipv4Cidrs: [] };
-
 function isIngestProtocol(value: string): value is IngestProtocol {
   return (INGEST_PROTOCOLS as readonly string[]).includes(value);
 }
@@ -405,12 +405,26 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+/**
+ * The connection keys every RTU on one endpoint must agree on. One socket, one
+ * set of request settings: Modbus's (F1.2) and BACnet's (F1.3, owner ruling
+ * 2026-12-03). A key a protocol lacks is absent on both sides, so it agrees.
+ */
+const SAME_CONNECTION_KEYS = [
+  "host",
+  "port",
+  "tls",
+  "timeoutMs",
+  "interRequestDelayMs",
+  "retries",
+  "covLifetimeSeconds",
+] as const;
+
 /** Whether two parsed connection configs dial the same broker the same way (F4.326 review M1). */
 function sameConnection(a: unknown, b: unknown): boolean {
   const x = asRecord(a);
   const y = asRecord(b);
-  // F1.2: a Modbus gateway's request settings are one per socket, so they must agree too.
-  return ["host", "port", "tls", "timeoutMs", "interRequestDelayMs"].every((key) => x[key] === y[key]);
+  return SAME_CONNECTION_KEYS.every((key) => x[key] === y[key]);
 }
 
 /**
@@ -796,11 +810,11 @@ export function planEndpoints(rows: readonly BindingRow[], options: PlanOptions)
       continue;
     }
 
-    // ADR 0141 decision 22 (P6): the cloud host dials only a listed Modbus host.
-    // The configured string is matched, never resolved; the edge does not plan here.
-    const modbusHost = (configParsed.data as { host?: unknown }).host;
-    if (protocol === "modbus_tcp" && !modbusTcpHostAllowed(String(modbusHost), options.modbusTcpHosts ?? NO_HOSTS)) {
-      skipped.push({ rtuId, rtuCode: deviceKey, reason: "modbus-host-not-allowed" });
+    // ADR 0141 decision 22, ADR 0143 decision 10: the cloud host dials only a listed Modbus or
+    // BACnet host. The configured string is matched, never resolved; the edge does not plan here.
+    const hostRefusal = pollHostRefusal(protocol, configParsed.data, options);
+    if (hostRefusal !== null) {
+      skipped.push({ rtuId, rtuCode: deviceKey, reason: hostRefusal });
       continue;
     }
 

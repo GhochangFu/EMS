@@ -169,3 +169,21 @@ export async function assertANonMqttDefaultConfigIsTheCatalogExample(): Promise<
   // The catalog is also the expected value above, so a changed example would move both sides; the literal pins it.
   assert(config?.port === 47808, `expected the BACnet port 47808, got ${String(config?.port)}`);
 }
+
+/**
+ * F1.3 plan T6.9, M15 — BACnet is wired: its example passes its own draft
+ * schema, and the reply sends the operator to the RTUs page, since the profile
+ * turn takes Modbus only until PR 11.
+ */
+export async function assertAWiredBacnetRtuIsSentToTheRtusPage(): Promise<void> {
+  const { result } = await runTurn("a bacnet please");
+  const config = result.draftPatch.rtus?.[0]?.config;
+  const parsed = protocolCatalogEntry("bacnet").draftConfigSchema.safeParse(config);
+  assert(parsed.success, `the bacnet example fails its draft schema: ${JSON.stringify(parsed.error?.issues ?? [])}`);
+  assert(
+    result.assistantMessage.includes("bind a device profile on the RTUs page") &&
+      !result.assistantMessage.includes("profile: <code>") &&
+      !result.assistantMessage.includes("not connected yet"),
+    `the bacnet reply should send the operator to the RTUs page, got ${result.assistantMessage}`,
+  );
+}

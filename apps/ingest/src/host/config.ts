@@ -20,8 +20,10 @@ import {
   MAX_NOTIFY_LIVE_WINDOW_MS,
   MIN_NOTIFY_LIVE_WINDOW_MS,
   NOTIFY_LIVE_WINDOW_MS,
+  parseBacnetHosts,
   parseModbusTcpHosts,
   parseMqttPlaintextHosts,
+  type BacnetHostAllowList,
   type ModbusTcpHostAllowList,
 } from "@bms/shared/ingest";
 
@@ -111,6 +113,13 @@ export type HostConfig = {
    * reaches this field: the shared parser throws and the host refuses to start.
    */
   readonly modbusTcpHosts: ModbusTcpHostAllowList;
+  /**
+   * The BACnet hosts the cloud host may read (`BACNET_HOSTS`, ADR 0143 decision
+   * 10): the same format and parser as `MODBUS_TCP_HOSTS`. Empty — the default —
+   * means the cloud host reads no BACnet endpoint. A bad entry never reaches
+   * this field: the host refuses to start.
+   */
+  readonly bacnetHosts: BacnetHostAllowList;
   /**
    * How old a written row's `time` may be and still be sent on `bms_telemetry`
    * (`INGEST_NOTIFY_LIVE_WINDOW_MS`, ADR 0123 decision 10). Defaults to the
@@ -355,6 +364,15 @@ export function readModbusTcpHosts(env: NodeJS.ProcessEnv): ModbusTcpHostAllowLi
   return parseModbusTcpHosts(env.MODBUS_TCP_HOSTS);
 }
 
+/**
+ * The BACnet host allow-list (ADR 0143 decision 10). Unset means the cloud host
+ * reads no BACnet endpoint. A bad entry throws, naming `BACNET_HOSTS` and the
+ * entry's position, and the process refuses to start. The edge does not read it.
+ */
+export function readBacnetHosts(env: NodeJS.ProcessEnv): BacnetHostAllowList {
+  return parseBacnetHosts(env.BACNET_HOSTS);
+}
+
 /** Pure over its input, so the parsing rules are testable without mutating `process.env`. */
 export function readHostConfig(env: NodeJS.ProcessEnv): HostConfig {
   const databaseUrl = env.DATABASE_URL;
@@ -440,6 +458,8 @@ export function readHostConfig(env: NodeJS.ProcessEnv): HostConfig {
     mqttPlaintextHosts: readMqttPlaintextHosts(env),
     // ADR 0141 decision 22: not wrapped either, so a bad entry refuses start.
     modbusTcpHosts: readModbusTcpHosts(env),
+    // ADR 0143 decision 10: not wrapped either, so a bad entry refuses start.
+    bacnetHosts: readBacnetHosts(env),
     notifyLiveWindowMs: readNotifyLiveWindowMs(env.INGEST_NOTIFY_LIVE_WINDOW_MS),
     uplinkPort: readUplinkPort(env.INGEST_UPLINK_PORT, healthPort),
     uplinkMaxSamplesPerS: readUplinkRate(env.INGEST_UPLINK_MAX_SAMPLES_PER_S),

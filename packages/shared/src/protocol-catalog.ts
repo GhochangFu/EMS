@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { OnboardingProtocol } from "./index";
 import { mqttDraftConfigSchema } from "./ingest-adapters/mqtt";
+import { bacnetDraftConfigSchema } from "./ingest-bacnet";
 import { modbusDraftConfigSchema } from "./ingest-modbus";
 
 /**
@@ -27,7 +28,7 @@ import { modbusDraftConfigSchema } from "./ingest-modbus";
  * Protocols an ingest adapter serves today. An adapter PR (`F1.2`–`F1.6`) adds
  * its code here and its factory to the registry in the same change.
  */
-export const INGEST_WIRED_PROTOCOLS = ["mqtt", "modbus_tcp"] as const;
+export const INGEST_WIRED_PROTOCOLS = ["mqtt", "modbus_tcp", "bacnet"] as const;
 
 export type IngestWiredProtocol = (typeof INGEST_WIRED_PROTOCOLS)[number];
 
@@ -116,12 +117,15 @@ const PROTOCOL_CATALOG_BY_CODE: Readonly<Record<OnboardingProtocol, ProtocolCata
   bacnet: entry({
     code: "bacnet",
     label: "BACnet/IP",
-    description: "Reads BACnet objects over IP. Adapter F1.3 is not wired yet: config only.",
+    description:
+      "Reads the present value and status of BACnet/IP objects on the poll interval, with COV subscriptions for faster changes, read only. The device instance goes under device; bind a device profile on the RTUs page to name the objects.",
     supportsDiscovery: false,
-    requiredFields: [],
-    optionalFields: ["host", "port", "deviceInstance"],
-    exampleConfig: { host: "127.0.0.1", port: 47808, deviceInstance: 1 },
-    draftConfigSchema: anyConfig,
+    // ADR 0143 decision 11a. As for Modbus (F1.2 PR 11 review L3), `profileId` is accepted by the
+    // draft schema but not offered to the model, which cannot resolve a profile id.
+    requiredFields: ["host"],
+    optionalFields: ["port", "timeoutMs", "retries", "covLifetimeSeconds", "pollIntervalMs", "device"],
+    exampleConfig: { host: "192.168.1.30", port: 47808, pollIntervalMs: 60000, device: { deviceInstance: 1234 } },
+    draftConfigSchema: bacnetDraftConfigSchema,
   }),
   opc_ua: entry({
     code: "opc_ua",
