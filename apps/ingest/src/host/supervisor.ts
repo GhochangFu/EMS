@@ -7,6 +7,11 @@ import type { BufferedSegment, DiskBufferHandle } from "./disk-buffer.js";
 import { receivedTogether, type ReceivedSample } from "./received-sample.js";
 import { pollSleepMs } from "./poll-interval.js";
 import { createSampleQueue, DEFAULT_QUEUE_CAPACITY, type SampleQueue } from "./sample-queue.js";
+import { realScheduler, withTimeout, type Scheduler } from "./scheduler.js";
+
+// Re-exported so the importers of `Scheduler` and `realScheduler` from this
+// file do not change (F1.3 plan T3.1: the move made room under the cap).
+export { realScheduler, type Scheduler } from "./scheduler.js";
 
 /**
  * One supervisor per endpoint (ADR 0016 §5).
@@ -21,33 +26,6 @@ import { createSampleQueue, DEFAULT_QUEUE_CAPACITY, type SampleQueue } from "./s
  * is what lets one backoff implementation, one overlap guard and one bounded
  * queue serve all six protocols instead of being written six times.
  */
-
-/** Injected so backoff, poll cadence and timeouts are testable without real time. */
-export type Scheduler = {
-  now(): Date;
-  /** Resolves after `ms`, or **early and without rejecting** when `signal` aborts. */
-  sleep(ms: number, signal: AbortSignal): Promise<void>;
-};
-
-export const realScheduler: Scheduler = {
-  now: () => new Date(),
-  sleep: (ms, signal) =>
-    new Promise<void>((resolve) => {
-      if (signal.aborted) {
-        resolve();
-        return;
-      }
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", onAbort);
-        resolve();
-      }, ms);
-      function onAbort(): void {
-        clearTimeout(timer);
-        resolve();
-      }
-      signal.addEventListener("abort", onAbort, { once: true });
-    }),
-};
 
 /** The ADR 0016 §5 table. Overridable only so tests need not wait 30 seconds. */
 export type SupervisorTimings = {
@@ -231,38 +209,6 @@ export type SupervisorDeps = {
    */
   writeSamples(samples: readonly ReceivedSample[]): Promise<void>;
 };
-
-/** Races `work` against a timeout without leaving an unhandled rejection behind. */
-function withTimeout<T>(
-  work: Promise<T>,
-  ms: number,
-  scheduler: Scheduler,
-  label: string,
-): Promise<T> {
-  const timer = new AbortController();
-  return new Promise<T>((resolve, reject) => {
-    let settled = false;
-    void work.then(
-      (value) => {
-        if (settled) return;
-        settled = true;
-        timer.abort();
-        resolve(value);
-      },
-      (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        timer.abort();
-        reject(error instanceof Error ? error : new Error(String(error)));
-      },
-    );
-    void scheduler.sleep(ms, timer.signal).then(() => {
-      if (settled || timer.signal.aborted) return;
-      settled = true;
-      reject(new Error(`${label} exceeded ${ms} ms`));
-    });
-  });
-}
 
 /**
  * Builds the supervisor for one endpoint. Nothing runs until `start()`.
