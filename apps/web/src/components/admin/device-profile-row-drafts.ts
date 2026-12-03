@@ -15,7 +15,10 @@ import type {
   ModbusValueType,
   ModbusWordOrder,
 } from "@bms/shared";
-import type { BacnetDeviceProfileDto, ModbusDeviceProfileDto } from "@bms/shared/contracts";
+import type {
+  BacnetDeviceProfileDto,
+  ModbusDeviceProfileDto,
+} from "@bms/shared/contracts";
 
 /**
  * `F1.2` / `F1.3` (ADR 0141 decision 13, ADR 0143 decision 13, plan T8.1) —
@@ -31,7 +34,9 @@ import type { BacnetDeviceProfileDto, ModbusDeviceProfileDto } from "@bms/shared
  */
 
 /** How each protocol is named on screen. A `Record`, so a third protocol is a compile error here. */
-export const DEVICE_PROFILE_PROTOCOL_LABELS: Readonly<Record<DeviceProfileProtocol, string>> = {
+export const DEVICE_PROFILE_PROTOCOL_LABELS: Readonly<
+  Record<DeviceProfileProtocol, string>
+> = {
   modbus_tcp: "Modbus TCP",
   bacnet: "BACnet/IP",
 };
@@ -86,7 +91,11 @@ function unitOf(text: string): { unit?: string } {
 
 type Issue = { path: (string | number)[]; message: string };
 type Parser<T> = {
-  safeParse(value: unknown): { success: true; data: T } | { success: false; error: { issues: Issue[] } };
+  safeParse(
+    value: unknown,
+  ):
+    | { success: true; data: T }
+    | { success: false; error: { issues: Issue[] } };
 };
 
 type CheckSpec<R, E> = {
@@ -104,9 +113,13 @@ type CheckSpec<R, E> = {
  * list schema (a `sourceKey` or an object used twice), mapping each list issue
  * back to the row ON SCREEN rather than to its index among the passing rows.
  */
-function checkRows<R, E>(rows: readonly R[], spec: CheckSpec<R, E>): RowCheck<E> {
+function checkRows<R, E>(
+  rows: readonly R[],
+  spec: CheckSpec<R, E>,
+): RowCheck<E> {
   const rowMessages: string[][] = rows.map(() => []);
-  const label = (field: unknown) => (typeof field === "string" ? spec.labels[field] : undefined);
+  const label = (field: unknown) =>
+    typeof field === "string" ? spec.labels[field] : undefined;
   const valid: { index: number; entry: E }[] = [];
   rows.forEach((row, index) => {
     const parsed = spec.entrySchema.safeParse(spec.candidateOf(row));
@@ -116,7 +129,9 @@ function checkRows<R, E>(rows: readonly R[], spec: CheckSpec<R, E>): RowCheck<E>
     }
     for (const issue of parsed.error.issues) {
       const field = label(issue.path[0]);
-      rowMessages[index]?.push(field ? `${field}: ${issue.message}` : issue.message);
+      rowMessages[index]?.push(
+        field ? `${field}: ${issue.message}` : issue.message,
+      );
     }
   });
   // Counted on the rows on screen, not on the rows that passed: 257 rows with one bad row are
@@ -133,12 +148,22 @@ function checkRows<R, E>(rows: readonly R[], spec: CheckSpec<R, E>): RowCheck<E>
       const at = issue.path[0];
       const row = typeof at === "number" ? valid[at] : undefined;
       const field = label(issue.path[1]);
-      if (row) rowMessages[row.index]?.push(field ? `${field}: ${issue.message}` : issue.message);
+      if (row)
+        rowMessages[row.index]?.push(
+          field ? `${field}: ${issue.message}` : issue.message,
+        );
       else listMessage ??= issue.message;
     }
   }
-  const clean = rowMessages.every((messages) => messages.length === 0) && listMessage === null && list.success;
-  return { entries: clean ? valid.map((item) => item.entry) : null, rowMessages, listMessage };
+  const clean =
+    rowMessages.every((messages) => messages.length === 0) &&
+    listMessage === null &&
+    list.success;
+  return {
+    entries: clean ? valid.map((item) => item.entry) : null,
+    rowMessages,
+    listMessage,
+  };
 }
 
 /** A blank Modbus row: a holding `uint16`, big-endian, scale 1, offset 0. */
@@ -159,7 +184,9 @@ export function emptyModbusRow(): ModbusRowDraft {
 }
 
 /** A stored Modbus register as an editable row. */
-export function modbusRowOf(entry: ModbusDeviceProfileDto["registers"][number]): ModbusRowDraft {
+export function modbusRowOf(
+  entry: ModbusDeviceProfileDto["registers"][number],
+): ModbusRowDraft {
   return {
     key: nextKey++,
     touched: false,
@@ -188,7 +215,9 @@ const MODBUS_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** Modbus rows against `modbusRegisterSchema` and `modbusRegistersSchema`. */
-export function checkModbusRows(rows: readonly ModbusRowDraft[]): RowCheck<ModbusRegister> {
+export function checkModbusRows(
+  rows: readonly ModbusRowDraft[],
+): RowCheck<ModbusRegister> {
   return checkRows(rows, {
     candidateOf: (row) => ({
       sourceKey: row.sourceKey,
@@ -224,7 +253,9 @@ export function emptyBacnetRow(): BacnetRowDraft {
 }
 
 /** A stored BACnet point as an editable row. */
-export function bacnetRowOf(entry: BacnetDeviceProfileDto["registers"][number]): BacnetRowDraft {
+export function bacnetRowOf(
+  entry: BacnetDeviceProfileDto["registers"][number],
+): BacnetRowDraft {
   return {
     key: nextKey++,
     touched: false,
@@ -247,7 +278,9 @@ const BACNET_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** BACnet rows against `bacnetPointSchema` and `bacnetPointsSchema`. */
-export function checkBacnetRows(rows: readonly BacnetRowDraft[]): RowCheck<BacnetPoint> {
+export function checkBacnetRows(
+  rows: readonly BacnetRowDraft[],
+): RowCheck<BacnetPoint> {
   return checkRows(rows, {
     candidateOf: (row) => ({
       sourceKey: row.sourceKey,

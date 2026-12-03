@@ -283,7 +283,7 @@ function DeviceProfilesWorkspace() {
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          aria-label={`Edit ${newest.code}`}
+                          aria-label={`Edit ${newest.code}, ${DEVICE_PROFILE_PROTOCOL_LABELS[newest.protocol]}`}
                           className={action}
                           onClick={() => setEditing({ kind: "edit", base: newest })}
                         >
@@ -291,7 +291,7 @@ function DeviceProfilesWorkspace() {
                         </button>
                         <button
                           type="button"
-                          aria-label={`Copy ${newest.code}`}
+                          aria-label={`Copy ${newest.code}, ${DEVICE_PROFILE_PROTOCOL_LABELS[newest.protocol]}`}
                           className={action}
                           onClick={() => setCopying(newest)}
                         >
@@ -331,7 +331,9 @@ function CopyForm({ source, onClose }: { source: DeviceProfileDto; onClose: () =
   }
 
   return (
-    <SectionCard title={`Copy ${source.code}`} subtitle={`Copies the ${DEVICE_PROFILE_PROTOCOL_LABELS[source.protocol]} profile's v${source.version} under a new code, as version 1, unverified.`}
+    <SectionCard
+      title={`Copy ${source.code}`}
+      subtitle={`Copies the ${DEVICE_PROFILE_PROTOCOL_LABELS[source.protocol]} profile's v${source.version} under a new code, as version 1, unverified.`}
     >
       <div className="flex flex-wrap items-end gap-2">
         <div>
@@ -393,7 +395,8 @@ function StockPanel({ organizationId, held }: StockPanelProps) {
     importM.mutate(
       { code, organizationId },
       {
-        onSuccess: (row) => setImported(`Imported ${row.code} as v${row.version}.`),
+        onSuccess: (row) =>
+          setImported(`Imported ${row.code} (${DEVICE_PROFILE_PROTOCOL_LABELS[row.protocol]}) as v${row.version}.`),
         onError: (cause: unknown) => setError(apiErrorMessage(cause)),
       },
     );
@@ -483,7 +486,8 @@ function StockPanel({ organizationId, held }: StockPanelProps) {
         {confirming !== null && heldAt !== undefined ? (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
             <span>
-              This organization holds {confirming.code} at v{heldAt}. Importing saves the stock file as v{heldAt + 1}.
+              This organization holds {confirming.code} ({DEVICE_PROFILE_PROTOCOL_LABELS[confirming.protocol]}) at v
+              {heldAt}. Importing saves the stock file as v{heldAt + 1}.
             </span>
             <button
               type="button"

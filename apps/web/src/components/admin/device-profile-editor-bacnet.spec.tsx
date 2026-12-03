@@ -168,6 +168,7 @@ export async function twoPointsOnOneObjectMarkTheSecond(): Promise<void> {
   expect(row(1)).not.toHaveAttribute("data-invalid");
 
   await user.click(screen.getByRole("button", { name: "Save new version" }));
+  expect(await screen.findByText("Fix the marked rows before saving.")).toBeInTheDocument();
   expect(writes(calls)).toHaveLength(0);
 }
 

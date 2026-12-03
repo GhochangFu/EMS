@@ -148,8 +148,8 @@ export async function editOpensAndSavesTheNewestVersion(): Promise<void> {
   const user = userEvent.setup();
   renderPage(admin);
   const meter = await profileRow("spec_meter");
-  await user.click(within(meter).getByRole("button", { name: "Edit spec_meter" }));
-  expect(await screen.findByRole("heading", { name: "Edit spec_meter (from v3)" })).toBeInTheDocument();
+  await user.click(within(meter).getByRole("button", { name: "Edit spec_meter, Modbus TCP" }));
+  expect(await screen.findByRole("heading", { name: "Edit spec_meter, Modbus TCP (from v3)" })).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Vendor" })).toHaveValue("Meter Vendor");
   await user.click(screen.getByRole("button", { name: "Save new version" }));
 
@@ -168,7 +168,7 @@ export async function aStaleSaveShowsTheReloadMessage(): Promise<void> {
   const user = userEvent.setup();
   renderPage(admin);
   const meter = await profileRow("spec_meter");
-  await user.click(within(meter).getByRole("button", { name: "Edit spec_meter" }));
+  await user.click(within(meter).getByRole("button", { name: "Edit spec_meter, Modbus TCP" }));
   await user.click(await screen.findByRole("button", { name: "Save new version" }));
   const alert = await screen.findByText("Someone saved a newer version of this profile while you were editing it.", {
     exact: false,
@@ -210,7 +210,7 @@ export async function copyAsksForANewCode(): Promise<void> {
   const user = userEvent.setup();
   renderPage(admin);
   const meter = await profileRow("spec_meter");
-  await user.click(within(meter).getByRole("button", { name: "Copy spec_meter" }));
+  await user.click(within(meter).getByRole("button", { name: "Copy spec_meter, Modbus TCP" }));
   const code = await screen.findByRole("textbox", { name: "New code for the copy of spec_meter" });
 
   await user.type(code, "has space");
@@ -261,7 +261,7 @@ export async function importingAHeldCodeAsksFirst(): Promise<void> {
 
   await user.click(within(panel).getByRole("button", { name: "Import spec_pump" }));
   expect(
-    await within(panel).findByText("This organization holds spec_pump at v1. Importing saves the stock file as v2.", {
+    await within(panel).findByText("This organization holds spec_pump (Modbus TCP) at v1. Importing saves the stock file as v2.", {
       exact: false,
     }),
   ).toBeInTheDocument();
@@ -282,12 +282,12 @@ export async function anOrganizationSwitchClearsTheImportMessages(): Promise<voi
   await user.click(screen.getByRole("button", { name: "Import stock profile" }));
   const panel = await screen.findByRole("region", { name: "Stock profiles" });
   await user.click(await within(panel).findByRole("button", { name: "Import stock_alpha" }));
-  expect(await screen.findByText("Imported stock_alpha as v1.")).toBeInTheDocument();
+  expect(await screen.findByText("Imported stock_alpha (Modbus TCP) as v1.")).toBeInTheDocument();
 
   await user.selectOptions(screen.getByRole("combobox", { name: "Organization" }), ORG_B);
   await screen.findByText("No device profiles yet. Create one, or import a stock profile.");
   expect(screen.getByRole("region", { name: "Stock profiles" })).toBeInTheDocument();
-  expect(screen.queryByText("Imported stock_alpha as v1.")).toBeNull();
+  expect(screen.queryByText("Imported stock_alpha (Modbus TCP) as v1.")).toBeNull();
 }
 
 const AHU_BACNET = "cccccccc-0000-4000-8000-000000000001";
@@ -347,13 +347,19 @@ export async function oneCodeUnderBothProtocolsIsTwoRows(): Promise<void> {
   expect(within(bacnet).getByText("v1")).toBeInTheDocument();
   expect(within(bacnet).getByText("BACnet Vendor")).toBeInTheDocument();
 
-  await user.click(within(bacnet).getByRole("button", { name: "Edit spec_meter" }));
-  expect(await screen.findByRole("heading", { name: "Edit spec_meter (from v1)" })).toBeInTheDocument();
+  // The two rows' actions are named apart: each protocol-qualified name finds exactly one button.
+  const bacnetEdit = screen.getByRole("button", { name: "Edit spec_meter, BACnet/IP" });
+  const modbusEdit = screen.getByRole("button", { name: "Edit spec_meter, Modbus TCP" });
+  expect(bacnet).toContainElement(bacnetEdit);
+  expect(modbus).toContainElement(modbusEdit);
+  expect(screen.getAllByRole("button", { name: /^Copy spec_meter, / })).toHaveLength(2);
+  await user.click(within(bacnet).getByRole("button", { name: "Edit spec_meter, BACnet/IP" }));
+  expect(await screen.findByRole("heading", { name: "Edit spec_meter, BACnet/IP (from v1)" })).toBeInTheDocument();
   expect(screen.getByText("BACnet/IP", { selector: "[data-profile-protocol]" })).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Source key, row 1" })).toHaveValue("zone_temp");
 
-  await user.click(within(modbus).getByRole("button", { name: "Edit spec_meter" }));
-  expect(await screen.findByRole("heading", { name: "Edit spec_meter (from v3)" })).toBeInTheDocument();
+  await user.click(within(modbus).getByRole("button", { name: "Edit spec_meter, Modbus TCP" }));
+  expect(await screen.findByRole("heading", { name: "Edit spec_meter, Modbus TCP (from v3)" })).toBeInTheDocument();
   expect(screen.getByText("Modbus TCP", { selector: "[data-profile-protocol]" })).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Vendor" })).toHaveValue("Meter Vendor");
   await user.click(screen.getByRole("button", { name: "Save new version" }));

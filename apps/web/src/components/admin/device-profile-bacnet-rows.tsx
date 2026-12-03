@@ -19,7 +19,12 @@ type DeviceProfileBacnetRowsProps = {
  * and `bacnetPointsSchema`; this component renders them and the messages it
  * is handed.
  */
-export function DeviceProfileBacnetRows({ rows, messages, onChange, onRemove }: DeviceProfileBacnetRowsProps) {
+export function DeviceProfileBacnetRows({
+  rows,
+  messages,
+  onChange,
+  onRemove,
+}: DeviceProfileBacnetRowsProps) {
   const cell = "px-1 py-1";
   const input = "w-full surface-field px-2 py-1 text-xs";
 
@@ -45,33 +50,96 @@ export function DeviceProfileBacnetRows({ rows, messages, onChange, onRemove }: 
           const shown = messages[index] ?? [];
           const invalid = shown.length > 0;
           return (
-            <tbody key={row.key} data-point-row={n} data-invalid={invalid ? "true" : undefined} className="border-b border-well-deep">
+            <tbody
+              key={row.key}
+              data-point-row={n}
+              data-invalid={invalid ? "true" : undefined}
+              className="border-b border-well-deep"
+            >
               <tr>
-                <td className={`${cell} font-mono text-xs text-ink-muted`}>{n}</td>
-                <td className={cell}>
-                  <input aria-label={`Source key, row ${n}`} className={`${input} font-mono`} value={row.sourceKey} onChange={(event) => onChange(row.key, { sourceKey: event.target.value })} />
+                <td className={`${cell} font-mono text-xs text-ink-muted`}>
+                  {n}
                 </td>
                 <td className={cell}>
-                  <select aria-label={`Object type, row ${n}`} className={input} value={row.objectType} onChange={(event) => onChange(row.key, { objectType: event.target.value as BacnetObjectType })}>
+                  <input
+                    aria-label={`Source key, row ${n}`}
+                    className={`${input} font-mono`}
+                    value={row.sourceKey}
+                    onChange={(event) =>
+                      onChange(row.key, { sourceKey: event.target.value })
+                    }
+                  />
+                </td>
+                <td className={cell}>
+                  <select
+                    aria-label={`Object type, row ${n}`}
+                    className={input}
+                    value={row.objectType}
+                    onChange={(event) =>
+                      onChange(row.key, {
+                        objectType: event.target.value as BacnetObjectType,
+                      })
+                    }
+                  >
                     {BACNET_OBJECT_TYPES.map((type) => (
-                      <option key={type} value={type}>{type}</option>
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
                     ))}
                   </select>
                 </td>
                 <td className={cell}>
-                  <input type="number" aria-label={`Instance, row ${n}`} className={`${input} font-mono`} value={row.objectInstance} onChange={(event) => onChange(row.key, { objectInstance: event.target.value })} />
+                  <input
+                    type="number"
+                    aria-label={`Instance, row ${n}`}
+                    className={`${input} font-mono`}
+                    value={row.objectInstance}
+                    onChange={(event) =>
+                      onChange(row.key, { objectInstance: event.target.value })
+                    }
+                  />
                 </td>
                 <td className={cell}>
-                  <input type="number" step="any" aria-label={`Scale, row ${n}`} className={input} value={row.scale} onChange={(event) => onChange(row.key, { scale: event.target.value })} />
+                  <input
+                    type="number"
+                    step="any"
+                    aria-label={`Scale, row ${n}`}
+                    className={input}
+                    value={row.scale}
+                    onChange={(event) =>
+                      onChange(row.key, { scale: event.target.value })
+                    }
+                  />
                 </td>
                 <td className={cell}>
-                  <input type="number" step="any" aria-label={`Offset, row ${n}`} className={input} value={row.offset} onChange={(event) => onChange(row.key, { offset: event.target.value })} />
+                  <input
+                    type="number"
+                    step="any"
+                    aria-label={`Offset, row ${n}`}
+                    className={input}
+                    value={row.offset}
+                    onChange={(event) =>
+                      onChange(row.key, { offset: event.target.value })
+                    }
+                  />
                 </td>
                 <td className={cell}>
-                  <input aria-label={`Unit, row ${n}`} className={input} value={row.unit} onChange={(event) => onChange(row.key, { unit: event.target.value })} />
+                  <input
+                    aria-label={`Unit, row ${n}`}
+                    className={input}
+                    value={row.unit}
+                    onChange={(event) =>
+                      onChange(row.key, { unit: event.target.value })
+                    }
+                  />
                 </td>
                 <td className={cell}>
-                  <button type="button" aria-label={`Remove row ${n}`} className="text-xs font-semibold text-ink-muted" onClick={() => onRemove(row.key)}>
+                  <button
+                    type="button"
+                    aria-label={`Remove row ${n}`}
+                    className="text-xs font-semibold text-ink-muted"
+                    onClick={() => onRemove(row.key)}
+                  >
                     Remove
                   </button>
                 </td>
@@ -79,7 +147,10 @@ export function DeviceProfileBacnetRows({ rows, messages, onChange, onRemove }: 
               {invalid ? (
                 <tr>
                   <td />
-                  <td colSpan={7} className="px-1 pb-2 text-xs text-critical-ink">
+                  <td
+                    colSpan={7}
+                    className="px-1 pb-2 text-xs text-critical-ink"
+                  >
                     <ul>
                       {shown.map((message, at) => (
                         <li key={at}>{message}</li>

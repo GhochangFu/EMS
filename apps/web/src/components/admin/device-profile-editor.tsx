@@ -1,9 +1,16 @@
 import { useState } from "react";
 import { deviceProfileCodeSchema, deviceProfileSchema } from "@bms/shared";
-import type { BacnetPoint, DeviceProfileProtocol, ModbusRegister } from "@bms/shared";
+import type {
+  BacnetPoint,
+  DeviceProfileProtocol,
+  ModbusRegister,
+} from "@bms/shared";
 import type { DeviceProfileDto } from "@bms/shared/contracts";
 
-import { useCreateDeviceProfile, useSaveDeviceProfileVersion } from "../../api/admin/device-profiles";
+import {
+  useCreateDeviceProfile,
+  useSaveDeviceProfileVersion,
+} from "../../api/admin/device-profiles";
 import { ApiError } from "../../lib/api-error";
 import { apiErrorMessage } from "../../lib/api-error-message";
 import { SectionCard } from "../section-card";
@@ -46,7 +53,14 @@ type DeviceProfileEditorProps = {
     }
 );
 
-type Fields = { code: string; vendor: string; model: string; document: string; revision: string; pages: string };
+type Fields = {
+  code: string;
+  vendor: string;
+  model: string;
+  document: string;
+  revision: string;
+  pages: string;
+};
 
 /** The code rule in words; the page's Copy form says the same. */
 const CODE_RULE = "A code is letters, digits, _ and -, at most 64 characters.";
@@ -55,20 +69,38 @@ const STALE_SAVE_SENTENCE =
   "Someone saved a newer version of this profile while you were editing it. Reload to open the newest version, then make your change again.";
 
 /** The first message the shared field schema gives, or `null`. */
-function fieldMessage(schema: { safeParse: (value: unknown) => { success: boolean; error?: { issues: { message: string }[] } } }, value: string): string | null {
+function fieldMessage(
+  schema: {
+    safeParse: (value: unknown) => {
+      success: boolean;
+      error?: { issues: { message: string }[] };
+    };
+  },
+  value: string,
+): string | null {
   const parsed = schema.safeParse(value);
-  return parsed.success ? null : (parsed.error?.issues[0]?.message ?? "Invalid");
+  return parsed.success
+    ? null
+    : (parsed.error?.issues[0]?.message ?? "Invalid");
 }
 
 /** `rows` with the row of `key` patched and marked touched. */
-function patched<R extends { key: number; touched: boolean }>(rows: R[], key: number, patch: Partial<R>): R[] {
-  return rows.map((row) => (row.key === key ? { ...row, ...patch, touched: true } : row));
+function patched<R extends { key: number; touched: boolean }>(
+  rows: R[],
+  key: number,
+  patch: Partial<R>,
+): R[] {
+  return rows.map((row) =>
+    row.key === key ? { ...row, ...patch, touched: true } : row,
+  );
 }
 
 const sourceShape = deviceProfileSchema.shape.source.shape;
 
 /** The point list a body sends, tagged with its protocol so the body type follows. */
-type Listed = { protocol: "modbus_tcp"; registers: ModbusRegister[] } | { protocol: "bacnet"; registers: BacnetPoint[] };
+type Listed =
+  | { protocol: "modbus_tcp"; registers: ModbusRegister[] }
+  | { protocol: "bacnet"; registers: BacnetPoint[] };
 
 /**
  * `F1.2` (ADR 0141 decision 13, plan T6.1, rulings P2 and P12b) — the device
@@ -91,7 +123,8 @@ type Listed = { protocol: "modbus_tcp"; registers: ModbusRegister[] } | { protoc
  */
 export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
   const { organizationId, base, onClose, onReload } = props;
-  const protocol: DeviceProfileProtocol = props.base === null ? props.protocol : props.base.protocol;
+  const protocol: DeviceProfileProtocol =
+    props.base === null ? props.protocol : props.base.protocol;
   const label = DEVICE_PROFILE_PROTOCOL_LABELS[protocol];
 
   const [fields, setFields] = useState<Fields>(() => ({
@@ -104,13 +137,24 @@ export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
   }));
   // One list per protocol; only the profile's own is ever filled, rendered or sent.
   const [modbusRows, setModbusRows] = useState<ModbusRowDraft[]>(() =>
-    base?.protocol === "modbus_tcp" ? base.registers.map(modbusRowOf) : base === null && protocol === "modbus_tcp" ? [emptyModbusRow()] : [],
+    base?.protocol === "modbus_tcp"
+      ? base.registers.map(modbusRowOf)
+      : base === null && protocol === "modbus_tcp"
+        ? [emptyModbusRow()]
+        : [],
   );
   const [bacnetRows, setBacnetRows] = useState<BacnetRowDraft[]>(() =>
-    base?.protocol === "bacnet" ? base.registers.map(bacnetRowOf) : base === null && protocol === "bacnet" ? [emptyBacnetRow()] : [],
+    base?.protocol === "bacnet"
+      ? base.registers.map(bacnetRowOf)
+      : base === null && protocol === "bacnet"
+        ? [emptyBacnetRow()]
+        : [],
   );
   const [submitted, setSubmitted] = useState(false);
-  const [failure, setFailure] = useState<{ stale: boolean; message: string } | null>(null);
+  const [failure, setFailure] = useState<{
+    stale: boolean;
+    message: string;
+  } | null>(null);
 
   const createM = useCreateDeviceProfile();
   const saveM = useSaveDeviceProfileVersion();
@@ -120,18 +164,28 @@ export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
     protocol === "bacnet"
       ? { protocol, ...checkBacnetRows(bacnetRows) }
       : { protocol, ...checkModbusRows(modbusRows) };
-  const touched = protocol === "bacnet" ? bacnetRows.map((row) => row.touched) : modbusRows.map((row) => row.touched);
-  const shownMessages = checked.rowMessages.map((messages, index) => (submitted || touched[index] ? messages : []));
+  const touched =
+    protocol === "bacnet"
+      ? bacnetRows.map((row) => row.touched)
+      : modbusRows.map((row) => row.touched);
+  const shownMessages = checked.rowMessages.map((messages, index) =>
+    submitted || touched[index] ? messages : [],
+  );
 
   const fieldErrors: Partial<Record<keyof Fields, string | null>> = {
-    code: base || deviceProfileCodeSchema.safeParse(fields.code.trim()).success ? null : CODE_RULE,
+    code:
+      base || deviceProfileCodeSchema.safeParse(fields.code.trim()).success
+        ? null
+        : CODE_RULE,
     vendor: fieldMessage(deviceProfileSchema.shape.vendor, fields.vendor),
     model: fieldMessage(deviceProfileSchema.shape.model, fields.model),
     document: fieldMessage(sourceShape.document, fields.document),
     revision: fieldMessage(sourceShape.revision, fields.revision),
     pages: fieldMessage(sourceShape.pages, fields.pages),
   };
-  const fieldsValid = Object.values(fieldErrors).every((message) => message === null);
+  const fieldsValid = Object.values(fieldErrors).every(
+    (message) => message === null,
+  );
 
   function setField(name: keyof Fields, value: string): void {
     setFields((current) => ({ ...current, [name]: value }));
@@ -148,9 +202,13 @@ export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
   /** The clean list in its protocol's arm, or `null` while any row or the list is refused. */
   function listed(): Listed | null {
     if (checked.protocol === "bacnet") {
-      return checked.entries === null ? null : { protocol: "bacnet", registers: checked.entries };
+      return checked.entries === null
+        ? null
+        : { protocol: "bacnet", registers: checked.entries };
     }
-    return checked.entries === null ? null : { protocol: "modbus_tcp", registers: checked.entries };
+    return checked.entries === null
+      ? null
+      : { protocol: "modbus_tcp", registers: checked.entries };
   }
 
   function save(): void {
@@ -161,7 +219,11 @@ export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
     const common = {
       vendor: fields.vendor.trim(),
       model: fields.model.trim(),
-      source: { document: fields.document.trim(), revision: fields.revision.trim(), pages: fields.pages.trim() },
+      source: {
+        document: fields.document.trim(),
+        revision: fields.revision.trim(),
+        pages: fields.pages.trim(),
+      },
       ...list,
     };
     if (base) {
@@ -182,7 +244,10 @@ export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
     const id = `device-profile-${name}`;
     return (
       <div>
-        <label htmlFor={id} className="block text-xs font-semibold text-ink-muted">
+        <label
+          htmlFor={id}
+          className="block text-xs font-semibold text-ink-muted"
+        >
           {fieldLabel}
         </label>
         <input
@@ -192,23 +257,35 @@ export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
           aria-invalid={message ? true : undefined}
           onChange={(event) => setField(name, event.target.value)}
         />
-        {message ? <p className="mt-1 text-xs text-critical-ink">{message}</p> : null}
+        {message ? (
+          <p className="mt-1 text-xs text-critical-ink">{message}</p>
+        ) : null}
       </div>
     );
   };
 
-  const title = base ? `Edit ${base.code} (from v${base.version})` : `New ${label} profile`;
-  const rowsInvalid = checked.rowMessages.some((messages) => messages.length > 0);
+  const title = base
+    ? `Edit ${base.code}, ${label} (from v${base.version})`
+    : `New ${label} profile`;
+  const rowsInvalid = checked.rowMessages.some(
+    (messages) => messages.length > 0,
+  );
 
   return (
     <SectionCard
       title={title}
-      subtitle={base ? "Saving writes a new version; the versions before it are kept unchanged." : "Saved as version 1."}
+      subtitle={
+        base
+          ? "Saving writes a new version; the versions before it are kept unchanged."
+          : "Saved as version 1."
+      }
     >
       <div className="space-y-4">
         <div className="grid gap-3 md:grid-cols-3">
           <div>
-            <span className="block text-xs font-semibold text-ink-muted">Protocol</span>
+            <span className="block text-xs font-semibold text-ink-muted">
+              Protocol
+            </span>
             {/* Shown, never offered: a profile's protocol is fixed when it is created (ADR 0143 decision 13). */}
             <p className="mt-1 py-2 text-sm" data-profile-protocol={protocol}>
               {label}
@@ -226,15 +303,27 @@ export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
           <DeviceProfileBacnetRows
             rows={bacnetRows}
             messages={shownMessages}
-            onChange={(key, patch) => setBacnetRows((current) => patched(current, key, patch))}
-            onRemove={(key) => setBacnetRows((current) => current.filter((row) => row.key !== key))}
+            onChange={(key, patch) =>
+              setBacnetRows((current) => patched(current, key, patch))
+            }
+            onRemove={(key) =>
+              setBacnetRows((current) =>
+                current.filter((row) => row.key !== key),
+              )
+            }
           />
         ) : (
           <DeviceProfileModbusRows
             rows={modbusRows}
             messages={shownMessages}
-            onChange={(key, patch) => setModbusRows((current) => patched(current, key, patch))}
-            onRemove={(key) => setModbusRows((current) => current.filter((row) => row.key !== key))}
+            onChange={(key, patch) =>
+              setModbusRows((current) => patched(current, key, patch))
+            }
+            onRemove={(key) =>
+              setModbusRows((current) =>
+                current.filter((row) => row.key !== key),
+              )
+            }
           />
         )}
 
@@ -251,7 +340,11 @@ export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
             {protocol === "bacnet" ? "Add point" : "Add register"}
           </button>
           <span className="flex-1" />
-          <button type="button" className="surface-button px-3 py-2 text-xs font-semibold" onClick={onClose}>
+          <button
+            type="button"
+            className="surface-button px-3 py-2 text-xs font-semibold"
+            onClick={onClose}
+          >
             Cancel
           </button>
           <button
@@ -273,10 +366,17 @@ export function DeviceProfileEditor(props: DeviceProfileEditorProps) {
           </p>
         ) : null}
         {failure ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-critical-ink">
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-2 text-sm text-critical-ink"
+          >
             <span>{failure.message}</span>
             {failure.stale ? (
-              <button type="button" className="surface-button px-3 py-1 text-xs font-semibold" onClick={onReload}>
+              <button
+                type="button"
+                className="surface-button px-3 py-1 text-xs font-semibold"
+                onClick={onReload}
+              >
                 Reload
               </button>
             ) : null}
