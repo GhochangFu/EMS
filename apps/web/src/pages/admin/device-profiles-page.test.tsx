@@ -11,6 +11,9 @@ import {
   importingAHeldCodeAsksFirst,
   importListsTheStockEntries,
   listsOneRowPerCodeAtItsNewestVersion,
+  newProfileAsksTheProtocolOnce,
+  oneCodeUnderBothProtocolsIsTwoRows,
+  theImportPanelShowsTheProtocol,
 } from "./device-profiles-page.spec";
 
 /** Vitest entry point — assertions live in the sibling `.spec` (ADR 0014, ADR 0042 decision 2). */
@@ -35,4 +38,9 @@ describe("F1.2 Device Profiles admin page", () => {
   it("P8 an organization switch clears the import panel's messages", () =>
     anOrganizationSwitchClearsTheImportMessages());
   it("P6 fails closed for a location_admin: the sentence, no list, no request", () => failsClosedForALocationAdmin());
+  it("P9 one code under both protocols is two rows, each opening its own editor (F1.3)", () =>
+    oneCodeUnderBothProtocolsIsTwoRows());
+  it("P10 New profile asks the protocol once, and Create posts it (F1.3)", () => newProfileAsksTheProtocolOnce());
+  it("P11 the import panel shows the protocol, and held-at matches code and protocol (F1.3)", () =>
+    theImportPanelShowsTheProtocol());
 });
