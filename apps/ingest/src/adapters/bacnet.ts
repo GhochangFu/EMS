@@ -87,7 +87,7 @@ type DeviceState = {
   readonly deviceInstance: number;
   /** The read set, in profile order. */
   readonly points: readonly BacnetPoint[];
-  /** Only `matched` reads (owner ruling 2026-12-03, ADR 0143 Amendment 2 to come). */
+  /** Only `matched` reads (owner ruling 2026-12-03, ADR 0143 Amendment 2 (a)). */
   identity: "unchecked" | "matched" | "unconfirmed";
   /** Whether "identity not confirmed" was logged since the last match: once per device. */
   identityWarned: boolean;

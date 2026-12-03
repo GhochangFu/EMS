@@ -10,6 +10,7 @@ import {
   assertAnUnconfirmedIdentityMarksPointsBad,
   assertTheFirstTimeoutEndsTheDevicesPoll,
   assertAMultiStateValueIsAPositiveInteger,
+  assertATimedOutChunkEndsTheDevicesPoll,
   assertAPropertyErrorOrATimeoutFailsOnlyItsPoint,
   assertARefusalChangesTheReadModeInThePoll,
   assertCovRefusalsAreJudgedByCode,
@@ -76,6 +77,9 @@ describe("bacnet adapter (F1.3, plan T6.4)", () => {
   });
   it("B17 the first timeout ends the device's poll (review: poll time bound)", async () => {
     await assertTheFirstTimeoutEndsTheDevicesPoll();
+  });
+  it("B19 a timed-out ReadPropertyMultiple chunk ends the device's poll (security re-check)", async () => {
+    await assertATimedOutChunkEndsTheDevicesPoll();
   });
   it("B18 a multi-state value is a positive integer (review)", () => {
     assertAMultiStateValueIsAPositiveInteger();

@@ -508,7 +508,7 @@ export async function assertADeviceInstanceMismatchMarksPointsBad(): Promise<voi
 }
 
 /**
- * B16 — owner ruling 2026-12-03 (ADR 0143 Amendment 2 to come): only a matching
+ * B16 — owner ruling 2026-12-03 (ADR 0143 Amendment 2 (a)): only a matching
  * identity answer lets a device read good. An Error PDU, a Reject or Abort, a
  * property error, an answer that is not a Device identifier, or a timeout marks
  * the binding's points bad, is logged once, and is asked again next poll.
@@ -589,6 +589,38 @@ export async function assertTheFirstTimeoutEndsTheDevicesPoll(): Promise<void> {
     "analog-value:3",
   ]);
   await second.adapter.disconnect();
+}
+
+/**
+ * B19 — security re-check: the same time bound on the default ReadPropertyMultiple
+ * path. A device of 25 points (two chunks) whose first chunk times out costs one
+ * request, all its points are bad, and it gets no subscription; another device
+ * on the address still reads.
+ */
+export async function assertATimedOutChunkEndsTheDevicesPoll(): Promise<void> {
+  const fake = new FakeBacnet();
+  const many = Array.from({ length: 25 }, (_, i) => ({
+    sourceKey: `p${i + 1}`,
+    objectType: "analog-value" as const,
+    objectInstance: i + 1,
+    scale: 1,
+    offset: 0,
+  }));
+  for (const point of many) fake.set("analog-value", point.objectInstance, 1);
+  fake.silentObjects.add("analog-value:1");
+  seed(fake, 101);
+  const { adapter } = await connected(fake, [
+    binding("D", deviceOf(1, { points: many }), many.map((p) => p.sourceKey)),
+    binding("E", deviceOf(101)),
+  ]);
+  const samples = byKey(await adapter.poll());
+  for (const point of many) expect(samples[`D/${point.sourceKey}`], point.sourceKey).toBe("bad");
+  expect([samples["E/flow"], samples["E/press"], samples["E/temp"]]).toEqual([0, 36.5, 21.5]);
+  const dReads = fake.ops("rpm").filter((c) => c.op === "rpm" && c.objects.includes("analog-value:1"));
+  expect(dReads).toHaveLength(1);
+  const dSubscribes = fake.ops("subscribe").filter((c) => c.op === "subscribe" && !c.object.startsWith("analog-value:10"));
+  expect(dSubscribes).toEqual([]);
+  await adapter.disconnect();
 }
 
 /** B18 — review SHOULD-FIX 7: a multi-state value is a state number, 1 or more; anything else is bad. */
