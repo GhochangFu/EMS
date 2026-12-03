@@ -21,19 +21,23 @@ function assert(condition: boolean, message: string): void {
 const LOCATION_TYPE_CODES = ["smoc_campus", "rsmoc", "csmoc", "pump_station"] as const;
 const FIRST_RTU_ROW = 6;
 const PROTOCOL = 2;
+const HOST = 3;
 const PORT = 4;
 const UNIT_ID = 9;
 const PROFILE_CODE = 10;
 const DEVICE_INSTANCE = 11;
 
 /** The template with its second RTU row rewritten as `protocol` with the given cells. */
-function pollRow(cells: { protocol?: string; port?: string; unitId?: string; profile?: string; instance?: string }): (string | number)[][] {
+function pollRow(cells: { protocol?: string; host?: string; port?: string; unitId?: string; profile?: string; instance?: string }): (string | number)[][] {
   const rows = templateRows();
   const row = [...rows[FIRST_RTU_ROW + 1]];
   while (row.length <= DEVICE_INSTANCE) {
     row.push("");
   }
   row[PROTOCOL] = cells.protocol ?? "bacnet";
+  if (cells.host !== undefined) {
+    row[HOST] = cells.host;
+  }
   row[PORT] = cells.port ?? "";
   row[UNIT_ID] = cells.unitId ?? "";
   row[PROFILE_CODE] = cells.profile ?? "";
@@ -133,4 +137,19 @@ export async function assertTheUploadResolvesEachCodeForItsRowsProtocol(): Promi
     caught = err;
   });
   assert(caught instanceof Error && caught.message.startsWith("RTU row 2 "), `got ${String(caught)}`);
+}
+
+/**
+ * XB6 (PR 11 security review) — a BACnet row never falls back to another host or a guessed port:
+ * a blank `host` cell would otherwise become the MQTT broker's name, and `parseInt` would read
+ * `47808abc` as 47808, so a typo could poll an unrelated host. Both are refused by row and column.
+ */
+export function assertABacnetRowNeedsItsOwnHostAndAWholePort(): void {
+  const blank = refusalMessage(buildWorkbookBuffer(pollRow({ host: "" })), "blank host on bacnet");
+  assert(blank.startsWith("RTU row 2 ") && blank.includes("host"), `got ${blank}`);
+  for (const port of ["47808abc", "x", "1.5"]) {
+    const message = refusalMessage(buildWorkbookBuffer(pollRow({ port })), `port ${port} on bacnet`);
+    assert(message.startsWith("RTU row 2 ") && message.includes("port") && !message.includes(port), `got ${message}`);
+  }
+  assert(templateRows()[FIRST_RTU_ROW - 1][HOST] === "host" && templateRows()[FIRST_RTU_ROW - 1][PORT] === "port", "column indexes");
 }

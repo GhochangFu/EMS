@@ -95,11 +95,22 @@ export function parsePollCells(row: PollRow): PollCells {
       ...(unitIdCell === "" ? {} : { device: { unitId: Number.parseInt(unitIdCell, 10) } }),
     };
   } else if (protocol === "bacnet") {
+    // PR 11 security review: a BACnet row never borrows the MQTT broker's name for a blank host,
+    // nor reads `47808abc` as 47808 — a typo must not point a poller at an unrelated host.
+    if (cell("host").trim() === "") {
+      throw new BadRequestException(`RTU row ${rowNumber} has no host; a BACnet/IP RTU needs the device's address`);
+    }
+    const portCell = cell("port").trim();
+    if (portCell !== "" && !/^\d{1,5}$/.test(portCell)) {
+      throw new BadRequestException(
+        `RTU row ${rowNumber} has a port that is not a whole number; use 1 to 65535, or leave it blank for 47808, and upload the workbook again`,
+      );
+    }
     // F1.3 T11.2: only what `bacnetDraftConfigSchema` accepts — host, port (47808 when the cell is
     // blank, not the MQTT default the caller reads), and the device instance under `device`.
     config = {
       host,
-      port: cell("port").trim() !== "" && Number.isFinite(port) ? port : BACNET_DEFAULT_PORT,
+      port: portCell === "" ? BACNET_DEFAULT_PORT : port,
       ...(deviceInstance === null ? {} : { device: { deviceInstance } }),
     };
   }

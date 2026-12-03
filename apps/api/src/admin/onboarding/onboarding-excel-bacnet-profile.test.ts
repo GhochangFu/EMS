@@ -2,6 +2,7 @@ import { describe, it } from "vitest";
 
 import {
   assertABacnetRowCarriesItsInstanceAndProfileCode,
+  assertABacnetRowNeedsItsOwnHostAndAWholePort,
   assertABadDeviceInstanceIsRefusedWithoutEcho,
   assertEachPollCellStaysOnItsProtocol,
   assertTheTemplateNamesDeviceInstanceLast,
@@ -15,4 +16,5 @@ describe("F1.3 PR 11 — the workbook names a BACnet profile and device instance
   it("XB3 refuses a bad device instance without echo", () => assertABadDeviceInstanceIsRefusedWithoutEcho());
   it("XB4 keeps each poll cell on its own protocol's row", () => assertEachPollCellStaysOnItsProtocol());
   it("XB5 resolves each code for its row's protocol", () => assertTheUploadResolvesEachCodeForItsRowsProtocol());
+  it("XB6 refuses a blank host or a non-whole port on a BACnet row", () => assertABacnetRowNeedsItsOwnHostAndAWholePort());
 });
