@@ -14,10 +14,11 @@ import { bmsSchema, organizations, users } from "./bms-schema";
  * stock file a row was imported from, both or neither.
  *
  * A strict tenant table (FORCE RLS, `tenant_isolation`); `0041`'s default
- * privileges carry the grants. The CHECKs (`protocol = 'modbus_tcp'`, the code
- * class, `version >= 1`, `source` an object, 1 to 256 registers, the stock pair)
- * are the migration's, pinned by name in
- * `tests/f1.2-device-profiles-schema.test.ts`; they are not mirrored here.
+ * privileges carry the grants. The CHECKs (`protocol IN ('modbus_tcp', 'bacnet')`
+ * since `F1.3` migration `0165` / ADR 0143 decision 12, the code class,
+ * `version >= 1`, `source` an object, 1 to 256 registers, the stock pair) are
+ * the migration's, pinned by name in `tests/f1.2-device-profiles-schema.test.ts`
+ * and `tests/f1.3-device-profiles-protocol.test.ts`; they are not mirrored here.
  */
 export const deviceProfiles = bmsSchema.table(
   "device_profiles",
