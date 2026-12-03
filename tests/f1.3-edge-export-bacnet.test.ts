@@ -27,7 +27,7 @@ import {
  */
 
 /** The BACnet adapter module, loaded once (see above). */
-type BacnetAdapterModule = { bacnetAdapterFactory: IngestAdapterFactory; BACNET_DEFAULT_POLL_INTERVAL_MS: number };
+type BacnetAdapterModule = { bacnetAdapterFactory: IngestAdapterFactory };
 const BACNET_ADAPTER_PATH = "../apps/ingest/src/adapters/bacnet.js";
 let bacnet: BacnetAdapterModule;
 
@@ -132,7 +132,9 @@ describe("F1.3 — the edge export's BACnet endpoints load on the edge host", ()
   });
 
   it("holds the export's BACnet adapter default equal to the adapter's", () => {
-    expect(EDGE_EXPORT_BACNET_DEFAULT_POLL_INTERVAL_MS).toBe(bacnet.BACNET_DEFAULT_POLL_INTERVAL_MS);
+    // The value the ingest host falls back to is the adapter instance's, not the shared constant.
+    const adapter = bacnet.bacnetAdapterFactory.create();
+    expect(adapter.mode === "hybrid" ? adapter.defaultPollIntervalMs : null).toBe(EDGE_EXPORT_BACNET_DEFAULT_POLL_INTERVAL_MS);
     expect(bacnet.bacnetAdapterFactory.protocol).toBe("bacnet");
     expect(bacnet.bacnetAdapterFactory.mode).toBe("hybrid");
   });
