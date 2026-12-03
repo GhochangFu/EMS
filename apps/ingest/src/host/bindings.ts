@@ -8,6 +8,7 @@ import {
   type ModbusTcpHostAllowList,
 } from "@bms/shared/ingest";
 
+import { isHostPaced } from "../adapter/mode.js";
 import type { IngestAdapterFactory, RtuBinding } from "../adapter/types.js";
 import {
   addEdgeServed,
@@ -774,8 +775,9 @@ export function planEndpoints(rows: readonly BindingRow[], options: PlanOptions)
     // F1.2 (ADR 0016 Amendment 10 (a)): `pollIntervalMs` is the host's, for
     // every poll protocol. It is removed before the adapter's schema sees the
     // slice, so no adapter declares it. Push plans keep the slice untouched.
+    // A hybrid endpoint is host-paced too (ADR 0016 Amendment 11 (b)).
     let rtuPollInterval: ReturnType<typeof resolveRtuPollInterval> = { value: null, warnings: [] };
-    if (factory.mode === "poll") {
+    if (isHostPaced(factory.mode)) {
       const { pollIntervalMs, ...withoutInterval } = connectionSlice;
       connectionSlice = withoutInterval;
       rtuPollInterval = resolveRtuPollInterval(pollIntervalMs, head.organization_default_poll_interval_ms);
@@ -857,9 +859,10 @@ export function planEndpoints(rows: readonly BindingRow[], options: PlanOptions)
         organizationCode: head.organization_code,
       };
       endpoints.set(groupKey, group);
-    } else if (factory.mode === "poll" && group.organizationCode !== head.organization_code) {
+    } else if (isHostPaced(factory.mode) && group.organizationCode !== head.organization_code) {
       // ADR 0141 Amendment 2 (a): one poll endpoint, one organization. Another
       // organization's RTU on this host:port would share its socket and cadence.
+      // A hybrid endpoint shares both as well (ADR 0016 Amendment 11 (b)).
       skipped.push({ rtuId, rtuCode: deviceKey, reason: "endpoint-organization-conflict", detail: endpointKey });
       continue;
     } else if (!sameConnection(group.config, configParsed.data)) {
