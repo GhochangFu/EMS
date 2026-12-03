@@ -38,7 +38,8 @@ import { configIssueMessage } from "./onboarding-config-issues";
  *   cloud-served (onboarding names no edge gateway), so each endpoint is locked and checked by
  *   `rtu-modbus-endpoint.ts`, the bind's own code.
  * - **Ingest.** A Modbus RTU committed with a profile keeps the draft's `ingestEnabled`; without
- *   one it is committed with ingest off, as every non-MQTT RTU was (`committedIngestEnabled`).
+ *   one it is committed with ingest off (`committedIngestEnabled`, in `onboarding-commit-poll.ts`,
+ *   the dispatcher the service calls since `F1.3` plan T11.2).
  */
 
 /** A Modbus RTU of the draft: its index, its parsed config and the endpoint it dials. */
@@ -86,21 +87,6 @@ export function draftModbusRtus(draft: OnboardingDraft): DraftModbusRtu[] {
     });
   });
   return found;
-}
-
-/**
- * The `rtus.ingest_enabled` the commit writes. MQTT keeps the draft's switch (as before); a Modbus
- * TCP RTU keeps it only when a profile is bound (decision 23); every other RTU is committed off.
- */
-export function committedIngestEnabled(
-  protocol: string,
-  ingestEnabled: boolean | undefined,
-  profileBound: boolean,
-): boolean {
-  if (protocol === "mqtt" || (protocol === "modbus_tcp" && profileBound)) {
-    return ingestEnabled ?? false;
-  }
-  return false;
 }
 
 /**

@@ -116,18 +116,18 @@ export function assertTemplateRoundTripsUnchanged(): void {
 
   // The width the 64-column bound is measured against. Since `F1.2` plan PR 11
   // the widest of the three sections is `RTU_HEADERS` (the nine before it, then
-  // unit_id and profile_code) — eleven columns, one more than
-  // `LOCATION_HEADERS`'s ten, so `MAX_HEADER_COLUMNS` leaves roughly 6× headroom
+  // unit_id, profile_code and, since F1.3 PR 11, device_instance) — twelve columns, two more than
+  // `LOCATION_HEADERS`'s ten, so `MAX_HEADER_COLUMNS` leaves roughly 5× headroom
   // over the sheet this system itself produces. The literal is used rather than
   // the constant on purpose: `RTU_HEADERS` is module-private and widening a
-  // module's surface for a test is worse than restating eleven.
+  // module's surface for a test is worse than restating twelve.
   const book = XLSX.read(buffer, { type: "buffer" });
   const ref = book.Sheets[book.SheetNames[0]]["!ref"];
   assert(ref !== undefined, "the generated template declares a used range");
   const range = XLSX.utils.decode_range(String(ref));
   assert(
-    range.e.c - range.s.c + 1 === 11,
-    `the template is eleven columns wide (RTU_HEADERS.length), got ${range.e.c - range.s.c + 1} from '${String(ref)}'`,
+    range.e.c - range.s.c + 1 === 12,
+    `the template is twelve columns wide (RTU_HEADERS.length), got ${range.e.c - range.s.c + 1} from '${String(ref)}'`,
   );
 }
 

@@ -1,18 +1,23 @@
 import { BadRequestException } from "@nestjs/common";
 
-import { deviceProfileCodeSchema } from "@bms/shared";
+import { BACNET_DEFAULT_PORT, BACNET_INSTANCE_MAX, deviceProfileCodeSchema } from "@bms/shared";
 import type { OnboardingDraft } from "@bms/shared";
 
 /**
- * `F1.3` plan T11.1 — the workbook's poll-protocol cells (`unit_id`, `profile_code`), moved out of
- * `onboarding-excel.service.ts` (near §4.5's ceiling) unchanged. `F1.2` plan PR 11 (ADR 0141
- * decision 23) wrote them for a Modbus TCP row. Each cell is checked here and refused by row and
- * column, never repeated (§4.3); a profile code is resolved for the session's organization by the
- * upload (`applyWorkbookProfiles`), not here.
+ * `F1.3` plan T11.1 — the workbook's poll-protocol cells, moved out of
+ * `onboarding-excel.service.ts` (near §4.5's ceiling). `F1.2` plan PR 11 (ADR 0141 decision 23)
+ * wrote `unit_id` and `profile_code` for a Modbus TCP row; `F1.3` plan T11.2 (ADR 0143 decision
+ * 15) adds a trailing `device_instance` for a BACnet/IP row and lets `profile_code` name a BACnet
+ * profile. Each cell is checked here and refused by row and column, never repeated (§4.3); a
+ * profile code is resolved for the session's organization and the row's protocol by the upload
+ * (`applyWorkbookProfiles`), not here.
  */
 
 /** `F1.2` plan PR 11: a whole number of one to three digits; the draft schema bounds it to 0–247 or 255. */
 const UNIT_ID_CELL = /^\d{1,3}$/;
+
+/** `F1.3` plan T11.2: a whole number of one to seven digits, then bounded to 0–4,194,302 here. */
+const DEVICE_INSTANCE_CELL = /^\d{1,7}$/;
 
 type DraftProtocol = NonNullable<OnboardingDraft["rtus"]>[number]["protocol"];
 
@@ -35,6 +40,25 @@ export type PollRow = {
   readonly cell: (column: string) => string;
 };
 
+/** The `device_instance` cell of a BACnet row, as a number; `null` when blank. */
+function deviceInstanceOf(rowNumber: number, protocol: DraftProtocol, cell: string): number | null {
+  if (cell === "") {
+    return null;
+  }
+  if (protocol !== "bacnet") {
+    throw new BadRequestException(
+      `RTU row ${rowNumber} names a device_instance, which applies to a BACnet/IP RTU only; clear it or set the protocol to bacnet`,
+    );
+  }
+  const instance = DEVICE_INSTANCE_CELL.test(cell) ? Number.parseInt(cell, 10) : Number.NaN;
+  if (!(instance <= BACNET_INSTANCE_MAX)) {
+    throw new BadRequestException(
+      `RTU row ${rowNumber} has a device_instance that is not a whole number from 0 to 4,194,302; copy the controller's Device object instance and upload the workbook again`,
+    );
+  }
+  return instance;
+}
+
 export function parsePollCells(row: PollRow): PollCells {
   const { rowNumber, protocol, host, port, cell } = row;
   const unitIdCell = cell("unit_id").trim();
@@ -50,9 +74,9 @@ export function parsePollCells(row: PollRow): PollCells {
     );
   }
   const profileCode = cell("profile_code").trim();
-  if (profileCode !== "" && protocol !== "modbus_tcp") {
+  if (profileCode !== "" && protocol !== "modbus_tcp" && protocol !== "bacnet") {
     throw new BadRequestException(
-      `RTU row ${rowNumber} names a profile_code, which applies to a Modbus TCP RTU only; clear it or set the protocol to modbus_tcp`,
+      `RTU row ${rowNumber} names a profile_code, which applies to a Modbus TCP or BACnet/IP RTU only; clear it or set the protocol to modbus_tcp or bacnet`,
     );
   }
   if (profileCode !== "" && !deviceProfileCodeSchema.safeParse(profileCode).success) {
@@ -60,15 +84,24 @@ export function parsePollCells(row: PollRow): PollCells {
       `RTU row ${rowNumber} has a profile_code that is not a device profile code (letters, digits, _ and -, at most 64); copy it from the Device profiles page and upload the workbook again`,
     );
   }
-  // F1.2 (PR 4 code review 3): a Modbus TCP row carries only what `modbusDraftConfigSchema`
-  // accepts — host and port, 502 by default, and (plan PR 11) the unit id under `device`.
-  const config =
-    protocol === "modbus_tcp"
-      ? {
-          host,
-          port: Number.isFinite(port) ? port : 502,
-          ...(unitIdCell === "" ? {} : { device: { unitId: Number.parseInt(unitIdCell, 10) } }),
-        }
-      : null;
+  const deviceInstance = deviceInstanceOf(rowNumber, protocol, cell("device_instance").trim());
+  let config: Record<string, unknown> | null = null;
+  if (protocol === "modbus_tcp") {
+    // F1.2 (PR 4 code review 3): a Modbus TCP row carries only what `modbusDraftConfigSchema`
+    // accepts — host and port, 502 by default, and (plan PR 11) the unit id under `device`.
+    config = {
+      host,
+      port: Number.isFinite(port) ? port : 502,
+      ...(unitIdCell === "" ? {} : { device: { unitId: Number.parseInt(unitIdCell, 10) } }),
+    };
+  } else if (protocol === "bacnet") {
+    // F1.3 T11.2: only what `bacnetDraftConfigSchema` accepts — host, port (47808 when the cell is
+    // blank, not the MQTT default the caller reads), and the device instance under `device`.
+    config = {
+      host,
+      port: cell("port").trim() !== "" && Number.isFinite(port) ? port : BACNET_DEFAULT_PORT,
+      ...(deviceInstance === null ? {} : { device: { deviceInstance } }),
+    };
+  }
   return { config, profileCode: profileCode === "" ? null : profileCode };
 }

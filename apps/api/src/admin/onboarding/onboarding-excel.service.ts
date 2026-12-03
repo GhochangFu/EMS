@@ -50,8 +50,8 @@ import type { OnboardingDraftInput } from "./onboarding.schema";
  * without the credential they supplied. Refusing is the only answer that does
  * not invent a result.
  *
- * **The numbers.** The template's widest section is `RTU_HEADERS` at eleven
- * columns (F1.2 PR 11), so {@link MAX_HEADER_COLUMNS} = 64 is roughly 6× the sheet this
+ * **The numbers.** The template's widest section is `RTU_HEADERS` at twelve
+ * columns (F1.3 PR 11), so {@link MAX_HEADER_COLUMNS} = 64 is roughly 5× the sheet this
  * system itself produces, and the worst case a workbook can still buy is
  * 20,101 × 64 = **1,286,464** cells. Not 20,102 × 64: the row test below is
  * `>=` and it runs *before* `sheet_to_json`, so the tallest range this parser
@@ -193,7 +193,7 @@ export type ParsedExcel = {
   assets: NonNullable<OnboardingDraft["assets"]>;
   rtuCredentials: { rtuIndex: number; credentials: Record<string, unknown> }[];
   /**
-   * F1.2 plan PR 11 (ADR 0141 decision 23): each Modbus row's `profile_code`, checked against the
+   * F1.2 plan PR 11 (ADR 0141 decision 23): each Modbus or BACnet row's `profile_code`, checked against the
    * code class but not yet resolved — the parser reads no database. `applyWorkbookProfiles`
    * (`onboarding-device-profiles.ts`) resolves them for the session's organization.
    */
@@ -235,6 +235,8 @@ const RTU_HEADERS = [
   // built before them still reads — the device's unit id and a device profile, by code.
   "unit_id",
   "profile_code",
+  // F1.3 plan T11.2 (ADR 0143 decision 15): trailing again, for a BACnet/IP row's Device object instance.
+  "device_instance",
 ] as const;
 
 const ASSET_HEADERS = [

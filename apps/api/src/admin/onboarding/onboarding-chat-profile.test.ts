@@ -2,6 +2,8 @@ import { describe, it } from "vitest";
 
 import {
   assertAnUnknownCodeIsRefusedWithoutEcho,
+  assertAProfileTurnNamesABacnetProfile,
+  assertTheLookupFollowsTheTargetsProtocol,
   assertAProfileBesideRegistersIsRefusedBySchema,
   assertAProfileTurnNamesTheProfileOnTheModbusRtu,
   assertAProfileTurnNeedsAModbusRtuAndALookup,
@@ -21,4 +23,6 @@ describe("F1.2 PR 11 — the guided chat names a device profile (ADR 0141 decisi
     assertAProfileBesideRegistersIsRefusedBySchema());
   it("CP6 refuses an ambiguous profile target and takes `for <RTU code>`", () => assertAProfileTurnNeedsOneTarget());
   it("CP7 refuses an ambiguous ingest target and takes `for <RTU code>`", () => assertIngestOnNeedsOneTarget());
+  it("CP8 names a BACnet profile on a BACnet RTU (F1.3 T11.2)", () => assertAProfileTurnNamesABacnetProfile());
+  it("CP9 looks the code up for the target RTU's protocol (F1.3 T11.2)", () => assertTheLookupFollowsTheTargetsProtocol());
 });

@@ -1,9 +1,14 @@
-import { MODBUS_DRAFT_PROFILE_NEEDS_UNIT_ID_MESSAGE, type OnboardingDraft } from "@bms/shared";
+import {
+  BACNET_DRAFT_PROFILE_EXCLUDES_POINTS_MESSAGE,
+  BACNET_DRAFT_PROFILE_NEEDS_DEVICE_INSTANCE_MESSAGE,
+  MODBUS_DRAFT_PROFILE_NEEDS_UNIT_ID_MESSAGE,
+  type OnboardingDraft,
+} from "@bms/shared";
 
 import { UNRECOGNIZED_CONFIG_KEY_MESSAGE } from "./onboarding-config-issues";
 import { EMPTY_PLACEMENT } from "./onboarding-location-parent";
 import { EMPTY_TEMPLATE_CONTEXT } from "./onboarding-template-refs";
-import { ONBOARDING_PROFILE_MODBUS_ONLY_MESSAGE, OnboardingValidateService } from "./onboarding-validate.service";
+import { ONBOARDING_PROFILE_POLL_ONLY_MESSAGE, OnboardingValidateService } from "./onboarding-validate.service";
 
 /**
  * `F1.2` plan PR 11 (ADR 0141 Amendment 1 (f), decision 23) — the validator and a draft that names
@@ -51,7 +56,7 @@ export function assertAProfileWithoutAUnitIdIsReportedAtTheUnitId(): void {
   );
 }
 
-/** VP3 — a profile on an MQTT RTU (or any non-Modbus one) is refused at config.profileId. */
+/** VP3 — a profile on an MQTT RTU (or any protocol other than Modbus TCP and BACnet/IP) is refused at config.profileId. */
 export function assertAProfileOnAnotherProtocolIsRefused(): void {
   for (const protocol of ["mqtt", "snmp", "catalog"] as const) {
     const errors = errorsOf(
@@ -61,8 +66,8 @@ export function assertAProfileOnAnotherProtocolIsRefused(): void {
       ),
     );
     assert(
-      errors.some((e) => e.path === "rtus.0.config.profileId" && e.message === ONBOARDING_PROFILE_MODBUS_ONLY_MESSAGE),
-      `${protocol}: the Modbus-only refusal at rtus.0.config.profileId, got ${JSON.stringify(errors)}`,
+      errors.some((e) => e.path === "rtus.0.config.profileId" && e.message === ONBOARDING_PROFILE_POLL_ONLY_MESSAGE),
+      `${protocol}: the poll-only refusal at rtus.0.config.profileId, got ${JSON.stringify(errors)}`,
     );
   }
 }
@@ -90,4 +95,39 @@ export function assertAnUnknownConfigKeyIsFixedText(): void {
     `the fixed sentence at rtus.0.config, got ${JSON.stringify(errors)}`,
   );
   assert(!JSON.stringify(errors).includes("s3ntinel"), `no key name, got ${JSON.stringify(errors)}`);
+}
+
+function bacnetRtu(config: Record<string, unknown>): DraftRtu {
+  return { code: "RTU-1", displayName: "RTU-1", protocol: "bacnet", config };
+}
+
+/**
+ * VP6 — `F1.3` plan T11.2 (ADR 0143 decision 15): a BACnet RTU naming a profile beside its device
+ * instance validates; without the instance, or beside its own points, the BACnet draft schema's
+ * fixed sentence reaches the wizard at its path, and the poll-only refusal does not fire.
+ */
+export function assertABacnetProfileValidatesUnderItsOwnSchema(): void {
+  const ok = errorsOf(bacnetRtu({ host: "ahu.local", profileId: PROFILE_ID, device: { deviceInstance: 1234 } }));
+  assert(ok.length === 0, `no rtus.0 error, got ${JSON.stringify(ok)}`);
+  const noInstance = errorsOf(bacnetRtu({ host: "ahu.local", profileId: PROFILE_ID }));
+  assert(
+    noInstance.some(
+      (e) => e.path === "rtus.0.config.device.deviceInstance" && e.message === BACNET_DRAFT_PROFILE_NEEDS_DEVICE_INSTANCE_MESSAGE,
+    ),
+    `the instance issue at rtus.0.config.device.deviceInstance, got ${JSON.stringify(noInstance)}`,
+  );
+  const both = errorsOf(
+    bacnetRtu({
+      host: "ahu.local",
+      profileId: PROFILE_ID,
+      device: { deviceInstance: 1, points: [{ sourceKey: "t", objectType: "analog-input", objectInstance: 1 }] },
+    }),
+  );
+  assert(
+    both.some((e) => e.path === "rtus.0.config.profileId" && e.message === BACNET_DRAFT_PROFILE_EXCLUDES_POINTS_MESSAGE),
+    `the exclusion at rtus.0.config.profileId, got ${JSON.stringify(both)}`,
+  );
+  for (const errors of [ok, noInstance, both]) {
+    assert(!errors.some((e) => e.message === ONBOARDING_PROFILE_POLL_ONLY_MESSAGE), "BACnet is not refused as a protocol");
+  }
 }

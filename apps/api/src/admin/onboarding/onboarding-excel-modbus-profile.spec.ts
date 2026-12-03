@@ -103,7 +103,7 @@ export function assertTheTemplateCarriesAModbusExample(): void {
 export async function assertTheUploadResolvesTheCodeToTheOrganizationsProfile(): Promise<void> {
   const ref: OnboardingProfileRef = { id: "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b", code: "pm5110", version: 2 };
   const asked: string[][] = [];
-  const resolve = async (codes: readonly string[]) => {
+  const resolve = async (_protocol: string, codes: readonly string[]) => {
     asked.push([...codes]);
     return new Map(codes.filter((code) => code === "pm5110").map((code) => [code, ref] as const));
   };
