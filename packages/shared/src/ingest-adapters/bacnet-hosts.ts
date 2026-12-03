@@ -42,20 +42,23 @@ export type BacnetHostAllowList = HostAllowList;
 /**
  * Parses `BACNET_HOSTS`: comma-separated host names, IPv4 literals, IPv6
  * literals or IPv4 CIDR blocks, as `MODBUS_TCP_HOSTS`. An IPv6 entry parses
- * but never matches, since a BACnet host is never an IPv6 literal. A bad entry
- * throws `BacnetHostsConfigError` with its position.
+ * but never matches: `bacnetHostAllowed` refuses any host that is not a BACnet
+ * host first. A bad entry throws `BacnetHostsConfigError` with its position.
  */
 export function parseBacnetHosts(raw: string | undefined): BacnetHostAllowList {
   return parseHostAllowList(raw, (position) => new BacnetHostsConfigError(position));
 }
 
 /**
- * Whether the cloud host may read `host`, the RTU's configured BACnet host: an
- * exact match of the configured string, or an IPv4 literal inside a CIDR
- * block. A host name never matches a block; names are not resolved here.
+ * Whether the cloud host may read `host`, the RTU's configured BACnet host. A
+ * host that is not a BACnet host (`isBacnetHost`: an IPv6 literal, a port, a
+ * slash) is refused before the list is read, whatever the list holds; the rest
+ * is matched in its canonical spelling, as an exact match of the configured
+ * string or an IPv4 literal inside a CIDR block. A host name never matches a
+ * block; names are not resolved here.
  */
 export function bacnetHostAllowed(host: string, allow: BacnetHostAllowList): boolean {
-  return hostAllowListAllows(host, allow);
+  return isBacnetHost(host) && hostAllowListAllows(canonicalBacnetHost(host), allow);
 }
 
 /**

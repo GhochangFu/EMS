@@ -108,3 +108,14 @@ export function assertTheCanonicalSpellingIsLowerCaseWithoutATrailingDot(): void
   expect(canonicalBacnetHost("10.0.0.5")).toBe("10.0.0.5");
   expect(isBacnetHost("Controller.Local.")).toBe(true);
 }
+
+export function assertOnlyABacnetHostCanMatch(): void {
+  // An IPv6 entry parses (the Modbus format) but never lets an IPv6 host through.
+  const allow = parseBacnetHosts("::1, 0:0:0:0:0:0:0:1, fe80::1, ctl.local, 10.0.0.0/8");
+  for (const host of ["::1", "0:0:0:0:0:0:0:1", "fe80::1", "FE80::1", "[::1]", "ctl.local:47808", "10.1.2.3/32"]) {
+    expect(bacnetHostAllowed(host, allow), host).toBe(false);
+  }
+  // A host is matched in its canonical spelling.
+  expect(bacnetHostAllowed("Ctl.Local.", allow)).toBe(true);
+  expect(bacnetHostAllowed("10.1.2.3.", allow)).toBe(true);
+}

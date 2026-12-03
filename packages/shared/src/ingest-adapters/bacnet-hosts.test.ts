@@ -3,6 +3,7 @@ import { describe, it } from "vitest";
 import {
   assertABacnetHostIsAnIpv4LiteralOrAName,
   assertABadEntryNamesBacnetHostsAndItsPosition,
+  assertOnlyABacnetHostCanMatch,
   assertTheCanonicalSpellingIsLowerCaseWithoutATrailingDot,
   assertTheEntryFormatsAreModbus,
   assertTheModbusRefusalStillNamesModbus,
@@ -21,4 +22,6 @@ describe("F1.3 — the BACNET_HOSTS allow-list and the BACnet host (ADR 0143 dec
     assertABacnetHostIsAnIpv4LiteralOrAName());
   it("B6 spells a host lower-cased, with no trailing dot", () =>
     assertTheCanonicalSpellingIsLowerCaseWithoutATrailingDot());
+  it("B7 matches only a BACnet host, in its canonical spelling: never an IPv6 literal (Amendment 1 (b))", () =>
+    assertOnlyABacnetHostCanMatch());
 });
