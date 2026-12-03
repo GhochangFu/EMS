@@ -187,6 +187,41 @@ describe("ADR 0016 ingest contracts", () => {
     expect([...(ingest.MODBUS_READ_FUNCTION_CODES as readonly number[])]).toEqual([1, 2, 3, 4]);
   });
 
+  it("publishes the BACnet schemas, host allow-list, stock profiles and poll interval through ./ingest", () => {
+    // `F1.3` (ADR 0143 decisions 5, 7, 10, 12, 14; plan T5.5): the ingest host, the edge, the API
+    // and the web load the built subpath, so a piece only the source exports would leave the
+    // adapter with nothing to parse with, or the cloud host with no BACnet allow-list check.
+    const ingest = require_("@bms/shared/ingest") as Record<string, unknown>;
+    for (const name of [
+      "bacnetPointSchema",
+      "bacnetPointsSchema",
+      "bacnetHostSchema",
+      "bacnetConfigSchema",
+      "bacnetDeviceSchema",
+      "bacnetDraftConfigSchema",
+      "bacnetDeviceProfileSchema",
+      "deviceProfileCodeSchema",
+      "deviceProfileReferenceSchema",
+      "deviceProfileSourceSchema",
+    ]) {
+      const schema = ingest[name] as { safeParse?: unknown } | undefined;
+      expect(typeof schema?.safeParse, `${name} is not exported by @bms/shared/ingest`).toBe("function");
+    }
+    for (const name of ["parseBacnetHosts", "bacnetHostAllowed", "BacnetHostsConfigError"]) {
+      expect(typeof ingest[name], `${name} is not exported by @bms/shared/ingest`).toBe("function");
+    }
+    expect(ingest.BACNET_HOSTS_ENV).toBe("BACNET_HOSTS");
+    expect(ingest.BACNET_INSTANCE_MAX).toBe(4_194_302);
+    expect(ingest.BACNET_POINTS_MAX).toBe(256);
+    expect(ingest.BACNET_DEFAULT_POLL_INTERVAL_MS).toBe(60_000);
+    expect(ingest.DEVICE_PROFILE_PROTOCOLS).toEqual(["modbus_tcp", "bacnet"]);
+    expect(Array.isArray(ingest.STOCK_BACNET_PROFILES)).toBe(true);
+    // The allow-list's shared format helpers stay inside the package (plan C4).
+    for (const name of ["parseHostAllowList", "hostAllowListAllows", "parseIpv4", "isHostName"]) {
+      expect(ingest[name], `${name} leaked through @bms/shared/ingest`).toBeUndefined();
+    }
+  });
+
   it("publishes the notify live window through ./ingest", () => {
     // `E7.2` (ADR 0123 decision 10): the API's manual-entry write and the
     // ingest host's `writeResolved` gate `pg_notify` on one constant.

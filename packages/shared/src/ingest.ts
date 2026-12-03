@@ -75,6 +75,22 @@ export {
 // `F1.3` (ADR 0143 decision 10, Amendment 1 (b)): the BACNET_HOSTS allow-list and the BACnet host
 // spelling. Node-free.
 export * from "./ingest-adapters/bacnet-hosts";
+// `F1.3` (ADR 0143 decision 12, plan C3): the profile parts every protocol shares. The code
+// schema is already exported above through `./ingest-modbus`, by identity.
+export {
+  DEVICE_PROFILE_PROTOCOLS,
+  type DeviceProfileProtocol,
+  type DeviceProfileReference,
+  type DeviceProfileSource,
+  deviceProfileReferenceSchema,
+  deviceProfileSourceSchema,
+} from "./ingest-device-profile";
+// `F1.3` (ADR 0143 decisions 5, 6, 7, 12): the BACnet point, connection, device, draft and
+// profile schemas. Zod only.
+export * from "./ingest-bacnet";
+// `F1.3` (ADR 0143 decision 14, plan C22): the stock BACnet profiles, beside the Modbus ones and
+// for the same reason. Empty until plan PR 10.
+export { STOCK_BACNET_PROFILES } from "./device-profiles/bacnet";
 
 /**
  * Compile-time drift guard: every ingest protocol must be expressible in

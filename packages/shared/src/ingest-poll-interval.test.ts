@@ -5,6 +5,7 @@ import {
   assertBothBoundsAreAccepted,
   assertOneAboveTheCeilingIsRefused,
   assertOneBelowTheFloorIsRefused,
+  assertTheBacnetDefaultIsSixtySecondsInsideTheBound,
   assertTheBoundsAreOneSecondAndOneHour,
 } from "./ingest-poll-interval.spec";
 
@@ -28,5 +29,9 @@ describe("F1.2 — the poll interval bound (ADR 0141 decision 10)", () => {
 
   it("I5 refuses a fraction, a string and null", () => {
     assertANonIntegerAStringAndNullAreRefused();
+  });
+
+  it("I6 sets the BACnet adapter's own interval at 60 s, inside the bound (ADR 0143 decision 5)", () => {
+    assertTheBacnetDefaultIsSixtySecondsInsideTheBound();
   });
 });
