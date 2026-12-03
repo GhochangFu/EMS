@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -12,8 +13,12 @@ import { describe, expect, it } from "vitest";
  *   (`apps/ingest/src/adapters/bacnet-transport.ts`) and the loopback test
  *   device P6 allows (`apps/ingest/src/testing/bacnet-test-device.ts`, which
  *   never ships) import `@bacnet-js/client`.
- * - The transport calls only `readProperty`, `readPropertyMultiple`,
- *   `subscribeCov`, `on` and `close` on the client: an allow-list.
+ * - The adapter files call no method of the library's client but
+ *   `readProperty`, `readPropertyMultiple`, `subscribeCov`, `on` and `close`,
+ *   on any receiver (review SHOULD-FIX 2: an alias or `this.x` is caught as
+ *   well as `client.`). The test device may also answer: `sendBvlc`, the
+ *   `*Response` methods, and `unconfirmedCOVNotification`. The method list is
+ *   `client.d.ts` 3.3.2's, checked against the installed copy.
  * - No scanned file names a write, device-management, discovery or
  *   private-transfer service of the library (`client.d.ts`, 3.3.2).
  * - The adapter files own no repeating timer, no endless loop, and no
@@ -107,10 +112,67 @@ function runtimeFiles(): string[] {
 
 const IMPORTS_LIBRARY = /(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*)["']@bacnet-js\/client(?:\/[^"']*)?["']/;
 
-/** Methods the transport may call on the library client (plan T6.8). */
-const CLIENT_ALLOW = ["close", "on", "readProperty", "readPropertyMultiple", "subscribeCov"];
-const CLIENT_CALL = /\bclient\??\.(\w+)\s*\(/g;
-const clientCallsIn = (source: string): string[] => [...source.matchAll(CLIENT_CALL)].map((m) => m[1] as string);
+/** Every method `client.d.ts` 3.3.2 declares on `BACnetClient`, and `on` from its event emitter. */
+const LIBRARY_METHODS = [
+  "acknowledgeAlarm",
+  "addListElement",
+  "close",
+  "confirmedCOVNotification",
+  "confirmedEventNotification",
+  "confirmedPrivateTransfer",
+  "createBitstring",
+  "createObject",
+  "deleteObject",
+  "deviceCommunicationControl",
+  "errorResponse",
+  "getAlarmSummary",
+  "getEnrollmentSummary",
+  "getEventInformation",
+  "iAmResponse",
+  "iHaveResponse",
+  "readFile",
+  "readProperty",
+  "readPropertyMultiple",
+  "readPropertyMultipleResponse",
+  "readPropertyResponse",
+  "readRange",
+  "registerForeignDevice",
+  "reinitializeDevice",
+  "removeListElement",
+  "resultResponse",
+  "sendBvlc",
+  "simpleAckResponse",
+  "subscribeCov",
+  "subscribeProperty",
+  "timeSync",
+  "timeSyncUTC",
+  "unconfirmedCOVNotification",
+  "unconfirmedEventNotification",
+  "unconfirmedPrivateTransfer",
+  "whoIs",
+  "whoIsThroughBBMD",
+  "writeFile",
+  "writeProperty",
+  "writePropertyMultiple",
+] as const;
+
+/** What the adapter files may call (plan T6.8). */
+const ADAPTER_ALLOW: readonly string[] = ["close", "on", "readProperty", "readPropertyMultiple", "subscribeCov"];
+/** What the test device may also call: it answers, so it sends replies (review SHOULD-FIX 2). */
+const TEST_DEVICE_ALLOW: readonly string[] = [
+  ...ADAPTER_ALLOW,
+  "sendBvlc",
+  "unconfirmedCOVNotification",
+  ...LIBRARY_METHODS.filter((name) => name.endsWith("Response")),
+];
+
+const METHOD_CALL = /(?:\?\.|\.)\s*(\w+)\s*\(/g;
+const LIBRARY_METHOD_NAMES: ReadonlySet<string> = new Set([...LIBRARY_METHODS, "on"]);
+/** The library methods `source` calls, on any receiver. */
+const libraryCallsIn = (source: string): string[] =>
+  [...source.matchAll(METHOD_CALL)].map((m) => m[1] as string).filter((name) => LIBRARY_METHOD_NAMES.has(name));
+const disallowedIn = (source: string, allow: readonly string[]): string[] =>
+  [...new Set(libraryCallsIn(source))].filter((name) => !allow.includes(name)).sort();
 
 /** The write, management, discovery and transfer services of `client.d.ts` 3.3.2. */
 const FORBIDDEN_SERVICES = [
@@ -161,13 +223,25 @@ describe("F1.3 — the BACnet client is read only (ADR 0143 decisions 2, 16; pla
     expect(importers).toEqual([TRANSPORT, TEST_DEVICE].sort());
   });
 
-  it("the transport calls only readProperty, readPropertyMultiple, subscribeCov, on and close on the client", () => {
-    const calls = clientCallsIn(stripComments(read(TRANSPORT)));
-    expect(calls.length, "no client call was found; this check is vacuous").toBeGreaterThan(0);
-    expect([...new Set(calls)].filter((name) => !CLIENT_ALLOW.includes(name))).toEqual([]);
-    for (const name of ["readProperty", "readPropertyMultiple", "subscribeCov", "on", "close"]) {
-      expect(calls, name).toContain(name);
+  it("the method list is client.d.ts 3.3.2's, as installed", () => {
+    const requireFromIngest = createRequire(join(repoRoot, "apps/ingest/package.json"));
+    const main = requireFromIngest.resolve("@bacnet-js/client");
+    const pkg = JSON.parse(readFileSync(join(dirname(main), "../package.json"), "utf8")) as { version: string };
+    expect(pkg.version, "the pin moved: re-derive LIBRARY_METHODS from the new client.d.ts").toBe("3.3.2");
+    const declared = readFileSync(join(dirname(main), "lib/client.d.ts"), "utf8");
+    const names = [...declared.matchAll(/^\s+(?:static\s+)?(\w+)(?:<[^>]*>)?\(/gm)].map((m) => m[1] as string);
+    expect([...new Set(names)].filter((name) => name !== "constructor").sort()).toEqual([...LIBRARY_METHODS]);
+  });
+
+  it("the adapter files call only readProperty, readPropertyMultiple, subscribeCov, on and close, on any receiver", () => {
+    const transportCalls = libraryCallsIn(stripComments(read(TRANSPORT)));
+    for (const name of ADAPTER_ALLOW) {
+      expect(transportCalls, `${name}: the scan no longer sees the transport's own calls`).toContain(name);
     }
+    for (const file of ADAPTER_FILES) {
+      expect(disallowedIn(stripComments(read(file)), ADAPTER_ALLOW), file).toEqual([]);
+    }
+    expect(disallowedIn(stripComments(read(TEST_DEVICE)), TEST_DEVICE_ALLOW), TEST_DEVICE).toEqual([]);
   });
 
   it("no scanned file names a write, management, discovery or transfer service", () => {
@@ -202,8 +276,15 @@ describe("F1.3 — the BACnet client is read only (ADR 0143 decisions 2, 16; pla
     expect(IMPORTS_LIBRARY.test('const lib = require("@bacnet-js/client");')).toBe(true);
     expect(IMPORTS_LIBRARY.test('await import("@bacnet-js/client")')).toBe(true);
     expect(IMPORTS_LIBRARY.test('import x from "@bacnet-js/other";')).toBe(false);
-    expect(clientCallsIn("this.client.writeProperty(r, o, 85, v, {});")).toEqual(["writeProperty"]);
-    expect(clientCallsIn("client?.close(); client.on('error', f)")).toEqual(["close", "on"]);
+    expect(libraryCallsIn("this.client.writeProperty(r, o, 85, v, {});")).toEqual(["writeProperty"]);
+    expect(libraryCallsIn("client?.close(); client.on('error', f)")).toEqual(["close", "on"]);
+    expect(libraryCallsIn("this.emit('message'); socket.send(b)")).toEqual([]);
+    // Any receiver, not only one named `client`.
+    expect(disallowedIn("c.sendBvlc(null, buffer);", ADAPTER_ALLOW)).toEqual(["sendBvlc"]);
+    expect(disallowedIn("x.iAmResponse(r, 1234, 0, 0);", ADAPTER_ALLOW)).toEqual(["iAmResponse"]);
+    expect(disallowedIn("lib\n  .readRange(a)", ADAPTER_ALLOW)).toEqual(["readRange"]);
+    expect(disallowedIn("c.sendBvlc(null, buffer); x.iAmResponse(r)", TEST_DEVICE_ALLOW)).toEqual([]);
+    expect(disallowedIn("x.whoIs()", TEST_DEVICE_ALLOW)).toEqual(["whoIs"]);
     for (const line of ["client.writeProperty(a)", "x.whoIs()", "c.timeSyncUTC(r, d)", "reinitializeDevice", "c.subscribeProperty("]) {
       expect(FORBIDDEN.test(line), line).toBe(true);
     }
