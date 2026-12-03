@@ -1,15 +1,15 @@
 import { vi } from "vitest";
 
-import type { ModbusDeviceProfileDto, StockDeviceProfileDto } from "@bms/shared/contracts";
+import type { BacnetDeviceProfileDto, ModbusDeviceProfileDto, StockDeviceProfileDto } from "@bms/shared/contracts";
 
 /**
  * `F1.2` (plan T6.1) — fixtures and the wire stub the two device-profile specs
  * share: `device-profile-editor.spec.tsx` and `device-profiles-page.spec.tsx`.
  * Not a test itself; nothing in the app imports it.
  *
- * `F1.3` (plan T7.3): every row and stock entry carries `protocol`. These
- * fixtures are the Modbus arm; the BACnet editor's fixtures arrive with it
- * (plan PR 8).
+ * `F1.3` (plan T7.3): every row and stock entry carries `protocol`. `profile`,
+ * `register` and `stockProfile` are the Modbus arm; `bacnetProfile`, `point`
+ * and `bacnetStockProfile` the BACnet arm (plan PR 8).
  */
 
 /** The organization every fixture row belongs to. */
@@ -65,6 +65,49 @@ export function stockProfile(overrides: Partial<ModbusStockDto> & Pick<ModbusSto
     registers: [register({ sourceKey: "kwh_total", address: 0 })],
     ...overrides,
   } satisfies ModbusStockDto;
+}
+
+type Point = BacnetDeviceProfileDto["registers"][number];
+
+/** An `analog-input` point with the defaults filled, as a response carries it. */
+export function point(overrides: Partial<Point> & Pick<Point, "sourceKey" | "objectInstance">): Point {
+  return { objectType: "analog-input", scale: 1, offset: 0, ...overrides };
+}
+
+/** One unverified BACnet `bms.device_profiles` row of `ORG_ID`, as the API returns it. */
+export function bacnetProfile(
+  overrides: Partial<BacnetDeviceProfileDto> & Pick<BacnetDeviceProfileDto, "id" | "code" | "version">,
+): BacnetDeviceProfileDto {
+  return {
+    organizationId: ORG_ID,
+    protocol: "bacnet",
+    vendor: "Spec Controls",
+    model: "SC-BAC",
+    source: { document: "Site points list", revision: "2026-11-01", pages: "1-2" },
+    verified: false,
+    registers: [point({ sourceKey: "supply_temp", objectInstance: 1, unit: "degC" })],
+    stockCode: null,
+    stockVersion: null,
+    createdBy: USER_ID,
+    createdAt: new Date(0).toISOString(),
+    ...overrides,
+  };
+}
+
+type BacnetStockDto = Extract<StockDeviceProfileDto, { protocol: "bacnet" }>;
+
+/** One unverified BACnet stock profile, as `GET /admin/device-profiles/stock` returns it. */
+export function bacnetStockProfile(overrides: Partial<BacnetStockDto> & Pick<BacnetStockDto, "code">) {
+  return {
+    protocol: "bacnet" as const,
+    version: 1,
+    vendor: "Demo Controls",
+    model: "bacserv",
+    source: { document: "bacserv object list", revision: "1.7.0", pages: "1" },
+    verified: false,
+    registers: [point({ sourceKey: "zone_temp", objectInstance: 0 })],
+    ...overrides,
+  } satisfies BacnetStockDto;
 }
 
 /** One request as it left the client: the path after `/api/v1`, the method and the parsed body. */

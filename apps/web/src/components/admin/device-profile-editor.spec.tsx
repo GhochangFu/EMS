@@ -37,11 +37,12 @@ const DUPLICATE_MESSAGE = "two registers of one device may not share a sourceKey
 
 function renderEditor(base: DeviceProfileDto | null, handlers: { onClose?: () => void; onReload?: () => void } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  // F1.3 (plan T8.1): a new profile names its protocol; these cases are the Modbus editor's.
   render(
     <QueryClientProvider client={client}>
       <DeviceProfileEditor
         organizationId={ORG_ID}
-        base={base}
+        {...(base ? { base } : { base: null, protocol: "modbus_tcp" as const })}
         onClose={handlers.onClose ?? (() => undefined)}
         onReload={handlers.onReload ?? (() => undefined)}
       />

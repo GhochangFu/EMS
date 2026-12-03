@@ -8,7 +8,10 @@ import * as organizationsApi from "../../api/admin/organizations";
 import * as copilotApi from "../../api/copilot";
 import * as systemStatusApi from "../../api/system-status";
 import {
+  bacnetProfile,
+  bacnetStockProfile,
   ORG_ID,
+  point,
   profile,
   register,
   stockProfile,
@@ -145,8 +148,8 @@ export async function editOpensAndSavesTheNewestVersion(): Promise<void> {
   const user = userEvent.setup();
   renderPage(admin);
   const meter = await profileRow("spec_meter");
-  await user.click(within(meter).getByRole("button", { name: "Edit spec_meter" }));
-  expect(await screen.findByRole("heading", { name: "Edit spec_meter (from v3)" })).toBeInTheDocument();
+  await user.click(within(meter).getByRole("button", { name: "Edit spec_meter, Modbus TCP" }));
+  expect(await screen.findByRole("heading", { name: "Edit spec_meter, Modbus TCP (from v3)" })).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Vendor" })).toHaveValue("Meter Vendor");
   await user.click(screen.getByRole("button", { name: "Save new version" }));
 
@@ -165,7 +168,7 @@ export async function aStaleSaveShowsTheReloadMessage(): Promise<void> {
   const user = userEvent.setup();
   renderPage(admin);
   const meter = await profileRow("spec_meter");
-  await user.click(within(meter).getByRole("button", { name: "Edit spec_meter" }));
+  await user.click(within(meter).getByRole("button", { name: "Edit spec_meter, Modbus TCP" }));
   await user.click(await screen.findByRole("button", { name: "Save new version" }));
   const alert = await screen.findByText("Someone saved a newer version of this profile while you were editing it.", {
     exact: false,
@@ -207,7 +210,7 @@ export async function copyAsksForANewCode(): Promise<void> {
   const user = userEvent.setup();
   renderPage(admin);
   const meter = await profileRow("spec_meter");
-  await user.click(within(meter).getByRole("button", { name: "Copy spec_meter" }));
+  await user.click(within(meter).getByRole("button", { name: "Copy spec_meter, Modbus TCP" }));
   const code = await screen.findByRole("textbox", { name: "New code for the copy of spec_meter" });
 
   await user.type(code, "has space");
@@ -258,7 +261,7 @@ export async function importingAHeldCodeAsksFirst(): Promise<void> {
 
   await user.click(within(panel).getByRole("button", { name: "Import spec_pump" }));
   expect(
-    await within(panel).findByText("This organization holds spec_pump at v1. Importing saves the stock file as v2.", {
+    await within(panel).findByText("This organization holds spec_pump (Modbus TCP) at v1. Importing saves the stock file as v2.", {
       exact: false,
     }),
   ).toBeInTheDocument();
@@ -279,10 +282,153 @@ export async function anOrganizationSwitchClearsTheImportMessages(): Promise<voi
   await user.click(screen.getByRole("button", { name: "Import stock profile" }));
   const panel = await screen.findByRole("region", { name: "Stock profiles" });
   await user.click(await within(panel).findByRole("button", { name: "Import stock_alpha" }));
-  expect(await screen.findByText("Imported stock_alpha as v1.")).toBeInTheDocument();
+  expect(await screen.findByText("Imported stock_alpha (Modbus TCP) as v1.")).toBeInTheDocument();
 
   await user.selectOptions(screen.getByRole("combobox", { name: "Organization" }), ORG_B);
   await screen.findByText("No device profiles yet. Create one, or import a stock profile.");
   expect(screen.getByRole("region", { name: "Stock profiles" })).toBeInTheDocument();
-  expect(screen.queryByText("Imported stock_alpha as v1.")).toBeNull();
+  expect(screen.queryByText("Imported stock_alpha (Modbus TCP) as v1.")).toBeNull();
+}
+
+const AHU_BACNET = "cccccccc-0000-4000-8000-000000000001";
+const METER_BACNET = "cccccccc-0000-4000-8000-000000000002";
+
+/**
+ * `F1.3` (plan T8.1) — the Modbus list plus two BACnet rows: `spec_meter` again
+ * (one code may exist under both protocols, each versioning on its own) and
+ * `stock_alpha`, a code the Modbus stock list ships.
+ */
+const LIST_BOTH = [
+  ...LIST,
+  bacnetProfile({
+    id: METER_BACNET,
+    code: "spec_meter",
+    version: 1,
+    vendor: "BACnet Vendor",
+    model: "BV-1",
+    registers: [point({ sourceKey: "zone_temp", objectInstance: 3 })],
+  }),
+  bacnetProfile({ id: AHU_BACNET, code: "stock_alpha", version: 1 }),
+];
+
+const STOCK_BOTH = [...STOCK, bacnetStockProfile({ code: "stock_bacserv", vendor: "Demo Controls" })];
+
+function listBoth(call: WireCall): WireReply | undefined {
+  if (call.method === "GET" && call.path === LIST_PATH) return { status: 200, body: LIST_BOTH };
+  if (call.method === "GET" && call.path === "/admin/device-profiles/stock") return { status: 200, body: STOCK_BOTH };
+  return undefined;
+}
+
+/** The list row of one code under one protocol. */
+async function protocolRow(code: string, protocol: "modbus_tcp" | "bacnet"): Promise<HTMLElement> {
+  await screen.findAllByRole("cell", { name: code });
+  const found = document.querySelector<HTMLElement>(`[data-profile-code="${code}"][data-profile-protocol="${protocol}"]`);
+  if (!found) throw new Error(`no ${protocol} row for ${code}`);
+  return found;
+}
+
+/**
+ * P9 — one code under both protocols is two rows, each with its protocol, its own newest
+ * version and its own editor; neither hides the other.
+ */
+export async function oneCodeUnderBothProtocolsIsTwoRows(): Promise<void> {
+  const calls = stubAll((call) =>
+    listBoth(call) ?? (call.method === "POST" ? { status: 201, body: LIST_BOTH[1] } : undefined),
+  );
+  const user = userEvent.setup();
+  renderPage(admin);
+  const modbus = await protocolRow("spec_meter", "modbus_tcp");
+  const bacnet = await protocolRow("spec_meter", "bacnet");
+  expect(document.querySelectorAll('[data-profile-code="spec_meter"]')).toHaveLength(2);
+  expect(document.querySelectorAll("[data-profile-code]")).toHaveLength(4);
+  expect(within(modbus).getByText("Modbus TCP")).toBeInTheDocument();
+  expect(within(modbus).getByText("v3")).toBeInTheDocument();
+  expect(within(bacnet).getByText("BACnet/IP")).toBeInTheDocument();
+  expect(within(bacnet).getByText("v1")).toBeInTheDocument();
+  expect(within(bacnet).getByText("BACnet Vendor")).toBeInTheDocument();
+
+  // The two rows' actions are named apart: each protocol-qualified name finds exactly one button.
+  const bacnetEdit = screen.getByRole("button", { name: "Edit spec_meter, BACnet/IP" });
+  const modbusEdit = screen.getByRole("button", { name: "Edit spec_meter, Modbus TCP" });
+  expect(bacnet).toContainElement(bacnetEdit);
+  expect(modbus).toContainElement(modbusEdit);
+  expect(screen.getAllByRole("button", { name: /^Copy spec_meter, / })).toHaveLength(2);
+  await user.click(within(bacnet).getByRole("button", { name: "Edit spec_meter, BACnet/IP" }));
+  expect(await screen.findByRole("heading", { name: "Edit spec_meter, BACnet/IP (from v1)" })).toBeInTheDocument();
+  expect(screen.getByText("BACnet/IP", { selector: "[data-profile-protocol]" })).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Source key, row 1" })).toHaveValue("zone_temp");
+
+  await user.click(within(modbus).getByRole("button", { name: "Edit spec_meter, Modbus TCP" }));
+  expect(await screen.findByRole("heading", { name: "Edit spec_meter, Modbus TCP (from v3)" })).toBeInTheDocument();
+  expect(screen.getByText("Modbus TCP", { selector: "[data-profile-protocol]" })).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Vendor" })).toHaveValue("Meter Vendor");
+  await user.click(screen.getByRole("button", { name: "Save new version" }));
+  await waitFor(() => expect(writes(calls)).toHaveLength(1));
+  expect(writes(calls)[0]?.path).toBe(`/admin/device-profiles/${METER_V3}/versions`);
+  expect((writes(calls)[0]?.body as { protocol: string }).protocol).toBe("modbus_tcp");
+}
+
+/**
+ * P10 — "New profile" asks the protocol once, before the editor opens; the editor then shows
+ * it without a control, and Create posts it.
+ */
+export async function newProfileAsksTheProtocolOnce(): Promise<void> {
+  const calls = stubAll((call) => (call.method === "POST" ? { status: 201, body: LIST_BOTH[5] } : undefined));
+  const user = userEvent.setup();
+  renderPage(admin);
+  await profileRow("spec_meter");
+  await user.click(screen.getByRole("button", { name: "New profile" }));
+  const chooser = await screen.findByRole("region", { name: "Choose a protocol" });
+  expect(within(chooser).getByRole("button", { name: "Modbus TCP" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create profile" })).toBeNull();
+  await user.click(within(chooser).getByRole("button", { name: "BACnet/IP" }));
+
+  expect(await screen.findByRole("heading", { name: "New BACnet/IP profile" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Choose a protocol" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Modbus TCP" })).toBeNull();
+  await user.type(screen.getByRole("textbox", { name: "Code" }), "ahu_new");
+  await user.type(screen.getByRole("textbox", { name: "Vendor" }), "Acme Controls");
+  await user.type(screen.getByRole("textbox", { name: "Model" }), "AC-9");
+  await user.type(screen.getByRole("textbox", { name: "Manual" }), "Points list");
+  await user.type(screen.getByRole("textbox", { name: "Revision" }), "2026-12-01");
+  await user.type(screen.getByRole("textbox", { name: "Pages" }), "1");
+  await user.type(screen.getByRole("textbox", { name: "Source key, row 1" }), "zone_temp");
+  await user.type(screen.getByRole("spinbutton", { name: "Instance, row 1" }), "0");
+  await user.click(screen.getByRole("button", { name: "Create profile" }));
+
+  await waitFor(() => expect(writes(calls)).toHaveLength(1));
+  const [create] = writes(calls) as [WireCall];
+  expect(create.path).toBe("/admin/device-profiles");
+  expect((create.body as { protocol: string }).protocol).toBe("bacnet");
+}
+
+/**
+ * P11 — the import panel shows each stock entry's protocol, and "held at" reads the
+ * organization's row of the same code AND protocol: a BACnet `stock_alpha` does not make the
+ * Modbus stock `stock_alpha` a new version.
+ */
+export async function theImportPanelShowsTheProtocol(): Promise<void> {
+  const calls = stubAll(
+    (call) =>
+      listBoth(call) ??
+      (call.method === "POST" ? { status: 201, body: profile({ id: PUMP_V1, code: "stock_alpha", version: 1 }) } : undefined),
+  );
+  const user = userEvent.setup();
+  renderPage(admin);
+  await protocolRow("stock_alpha", "bacnet");
+  await user.click(screen.getByRole("button", { name: "Import stock profile" }));
+  const panel = await screen.findByRole("region", { name: "Stock profiles" });
+
+  const bacserv = (await within(panel).findByText("stock_bacserv")).closest("tr") as HTMLElement;
+  expect(within(bacserv).getByText("BACnet/IP")).toBeInTheDocument();
+  const alpha = within(panel).getByText("stock_alpha").closest("tr") as HTMLElement;
+  expect(within(alpha).getByText("Modbus TCP")).toBeInTheDocument();
+  expect(within(alpha).queryByText(/held at/)).toBeNull();
+  const pump = within(panel).getByText("spec_pump").closest("tr") as HTMLElement;
+  expect(within(pump).getByText("held at v1")).toBeInTheDocument();
+
+  // Not held under its own protocol, so it imports at once, without asking.
+  await user.click(within(panel).getByRole("button", { name: "Import stock_alpha" }));
+  await waitFor(() => expect(writes(calls)).toHaveLength(1));
+  expect(writes(calls)[0]?.path).toBe("/admin/device-profiles/stock/stock_alpha/import");
 }
