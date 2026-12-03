@@ -207,12 +207,20 @@ describe("ADR 0016 ingest contracts", () => {
       const schema = ingest[name] as { safeParse?: unknown } | undefined;
       expect(typeof schema?.safeParse, `${name} is not exported by @bms/shared/ingest`).toBe("function");
     }
-    for (const name of ["parseBacnetHosts", "bacnetHostAllowed", "BacnetHostsConfigError"]) {
+    for (const name of [
+      "parseBacnetHosts",
+      "bacnetHostAllowed",
+      "BacnetHostsConfigError",
+      "canonicalBacnetHost",
+      "isBacnetHost",
+    ]) {
       expect(typeof ingest[name], `${name} is not exported by @bms/shared/ingest`).toBe("function");
     }
     expect(ingest.BACNET_HOSTS_ENV).toBe("BACNET_HOSTS");
     expect(ingest.BACNET_INSTANCE_MAX).toBe(4_194_302);
     expect(ingest.BACNET_POINTS_MAX).toBe(256);
+    expect(ingest.BACNET_DEFAULT_PORT).toBe(47_808);
+    expect(Array.isArray(ingest.BACNET_OBJECT_TYPES)).toBe(true);
     expect(ingest.BACNET_DEFAULT_POLL_INTERVAL_MS).toBe(60_000);
     expect(ingest.DEVICE_PROFILE_PROTOCOLS).toEqual(["modbus_tcp", "bacnet"]);
     expect(Array.isArray(ingest.STOCK_BACNET_PROFILES)).toBe(true);
