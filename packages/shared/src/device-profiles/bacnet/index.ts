@@ -1,4 +1,5 @@
 import { type BacnetDeviceProfile, bacnetDeviceProfileSchema } from "../../ingest-bacnet";
+import bacservDemo from "./bacserv-demo.json";
 
 /**
  * The stock BACnet device profiles (ADR 0143 decision 14, `F1.3`).
@@ -10,11 +11,11 @@ import { type BacnetDeviceProfile, bacnetDeviceProfileSchema } from "../../inges
  * profile is rarely true across sites. An organization imports a stock
  * profile as a copy into its own rows; no row is shared.
  *
- * Empty until plan PR 10. `stock-profiles.spec.ts` validates every entry; the
+ * `stock-profiles.spec.ts` validates every entry; the
  * parse below also means a malformed file fails at import rather than
  * reaching an organization.
  */
-const STOCK_FILES: readonly unknown[] = [];
+const STOCK_FILES: readonly unknown[] = [bacservDemo];
 
 export const STOCK_BACNET_PROFILES: readonly BacnetDeviceProfile[] = STOCK_FILES.map((file) =>
   bacnetDeviceProfileSchema.parse(file),

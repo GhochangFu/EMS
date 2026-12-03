@@ -1,0 +1,23 @@
+{
+  "code": "bacserv-demo",
+  "version": 1,
+  "vendor": "bacnet-stack",
+  "model": "bacserv demo server (simulator)",
+  "source": {
+    "document": "bacnet-stack apps/server (bacserv) object set, read from the running simulator",
+    "revision": "bacnet-stack-1.7.0",
+    "pages": "n/a (spike S5, ADR 0143 Build record)"
+  },
+  "verified": false,
+  "registers": [
+    { "sourceKey": "analog_input_1", "objectType": "analog-input", "objectInstance": 1, "unit": "%" },
+    { "sourceKey": "analog_output_1", "objectType": "analog-output", "objectInstance": 1 },
+    { "sourceKey": "analog_value_1", "objectType": "analog-value", "objectInstance": 1, "unit": "%" },
+    { "sourceKey": "binary_input_1", "objectType": "binary-input", "objectInstance": 1 },
+    { "sourceKey": "binary_output_1", "objectType": "binary-output", "objectInstance": 1 },
+    { "sourceKey": "binary_value_1", "objectType": "binary-value", "objectInstance": 1 },
+    { "sourceKey": "multi_state_input_1", "objectType": "multi-state-input", "objectInstance": 1 },
+    { "sourceKey": "multi_state_output_1", "objectType": "multi-state-output", "objectInstance": 1 },
+    { "sourceKey": "multi_state_value_1", "objectType": "multi-state-value", "objectInstance": 1 }
+  ]
+}

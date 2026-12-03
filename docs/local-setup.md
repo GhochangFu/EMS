@@ -724,6 +724,64 @@ refuses the start. Values follow wall-clock time, so the energy counters keep
 growing across a restart. It accepts at most 8 connections and closes one idle
 for 61 minutes (one minute past the longest poll interval).
 
+### The BACnet simulator (`F1.3`, ADR 0143 decision 17)
+
+The `bacnet` profile adds `bacnet-sim`: `bacserv` from bacnet-stack, built from
+the pinned tag `bacnet-stack-1.7.0`, as BACnet/IP device instance **1234**, plus
+a value driver in the same container (`infra/bacnet-sim/`, its README has the
+detail). It is a C build with a download from GitHub, so **CI never builds it**;
+the image is built here, locally, the first time you start the profile. The
+Dockerfile pins the source by tag and commit hash (`03acade70f45…`, owner ruling
+P10 amended 2026-12-03) and stops the build if the fetched tag resolves to any
+other commit.
+
+It serves instance 1 of each of the nine object types the adapter reads, with
+the stock profile `bacserv-demo` (version 1,
+`packages/shared/src/device-profiles/bacnet/bacserv-demo.json`, unverified, a
+demo) listing all nine. The driver changes the six writable ones every three
+seconds; the three inputs refuse a write and stay static, so the stack shows a
+poll-only point beside COV ones. An analog COV increment is 1.0, and each
+analog step is 25 or more.
+
+| Source key | Object | Driven |
+|---|---|---|
+| `analog_value_1` | analog-value 1 | 0, 25, 50, 75, 100, 75, 50, 25, … (%) |
+| `analog_output_1` | analog-output 1 | 100 minus the analog value |
+| `binary_value_1` | binary-value 1 | 0, 1, 0, 1, … |
+| `binary_output_1` | binary-output 1 | the opposite of the binary value |
+| `multi_state_value_1` | multi-state-value 1 | 1, 2, 3, 1, … (3 states) |
+| `multi_state_output_1` | multi-state-output 1 | 3, 2, 1, 3, … |
+| `analog_input_1`, `binary_input_1`, `multi_state_input_1` | input 1 of each type | static |
+
+It publishes **no port**, has **no database URL**, and sits on its own internal
+network, `bacnet-sim`, which only `ingest` shares (ADR 0016 Amendment 10 (b), by
+the cross-reference of ADR 0143 decision 17); the ingest host reaches it as
+`bacnet-sim:47808`. The cloud host reads no BACnet host that is not
+allow-listed (decision 10), and compose passes `BACNET_HOSTS` through empty, so
+first add this to the repo-root `.env`:
+
+```bash
+BACNET_HOSTS=bacnet-sim
+```
+
+```bash
+docker compose --profile core --profile ingest --profile bacnet up -d --build
+docker compose ps bacnet-sim          # running; `logs` is quiet when it is healthy
+```
+
+**Bind a demo RTU.** Importing `bacserv-demo` into an organization (Admin →
+Device profiles → stock profiles) works now. **The bind step below needs F1.3
+PR 9 (the BACnet bind route), which is not on `main` yet**; until it merges
+there is no way to bind an RTU to the profile. After PR 9, bind the RTU to it: host `bacnet-sim`,
+port `47808`, device instance `1234`. The RTU and its organization must have
+ingest switched on, and its asset points must carry the profile's source keys
+as `source_data_key`. Within one `INGEST_RELOAD_MS` the host plans the
+endpoint; values arrive in `telemetry.point_values` at the poll interval, and a
+driven point also between polls (COV). A skip reason of `bacnet-host-not-allowed`
+on the health body means `BACNET_HOSTS` was not set when the ingest container
+started. Without `--profile bacnet` the service does not exist; take
+`bacnet-sim` back out of `BACNET_HOSTS` then.
+
 To watch notification email (`F3.8`, ADR 0041), start the Mailpit catcher in its
 own profile:
 

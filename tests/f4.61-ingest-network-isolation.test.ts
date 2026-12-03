@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +8,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const composePath = join(repoRoot, "docker-compose.yml");
 const modbusSimPath = join(repoRoot, "apps/sim/src/modbus-sim.js");
+const bacnetSimDir = join(repoRoot, "infra/bacnet-sim");
 
 /**
  * `F4.61` / ADR 0016 Amendment 8, Decisions 2 and 3 — the compose network
@@ -39,6 +41,14 @@ const modbusSimPath = join(repoRoot, "apps/sim/src/modbus-sim.js");
  * simulator's own service runs only under the `modbus` profile, publishes no
  * port, carries no database URL, and its entry file is socket plumbing over
  * the shared `serveModbusFrame` with one listener.
+ *
+ * `F1.3` plan PR 10 (ADR 0143 decision 17, ADR 0016 Amendment 10 (b) by
+ * cross-reference) adds a fourth, `bacnet-sim`, on the same pattern: internal,
+ * joined by `ingest` and the BACnet simulator alone, the simulator under the
+ * `bacnet` profile with no port, no database URL and no env file. Its image is
+ * a C build of a pinned `bacnet-stack` tag that CI never builds (plan M13,
+ * ruling P10 (a)), so the Dockerfile's tag and commit hash, and the absence of any
+ * write tool outside `infra/bacnet-sim/`, are held here statically.
  *
  * Helpers `withoutComments` and `serviceBlock` are copied from
  * `tests/f3.3-object-storage-invariants.test.ts` (file-local there, not
@@ -160,13 +170,19 @@ describe("F4.61 — the ingest network topology (ADR 0016 Amendment 8, Decisions
     expect(entry).not.toMatch(/internal/);
   });
 
-  it("the ingest service joins exactly `ingest`, `edge-uplink` and `modbus-sim`", () => {
+  it("the ingest service joins exactly `ingest`, `edge-uplink`, `modbus-sim` and `bacnet-sim`", () => {
     // T3 — ADR 0123 Q3b amends Decision 2: the public nginx container reaches
     // the uplink receiver over `edge-uplink`; the health listener binds to
     // loopback, so that second network cannot reach it. `default` stays out.
     // ADR 0016 Amendment 10 (b) adds `modbus-sim`, for the same reason the
     // health listener stays unreachable on it.
-    expect([...networksOf(serviceBlock(compose, "ingest"))].sort()).toEqual(["edge-uplink", "ingest", "modbus-sim"]);
+    // ADR 0143 decision 17 adds `bacnet-sim` on the same pattern.
+    expect([...networksOf(serviceBlock(compose, "ingest"))].sort()).toEqual([
+      "bacnet-sim",
+      "edge-uplink",
+      "ingest",
+      "modbus-sim",
+    ]);
   });
 
   it("declares a top-level `edge-uplink` network", () => {
@@ -212,6 +228,28 @@ describe("F4.61 — the ingest network topology (ADR 0016 Amendment 8, Decisions
     expect(networksOf(serviceBlock(compose, "modbus-sim"))).toEqual(["modbus-sim"]);
   });
 
+  it("declares a top-level `bacnet-sim` network, `internal`", () => {
+    // T3h — ADR 0143 decision 17: the host reaches the simulator over it and
+    // neither side needs the internet through it.
+    const networks = topLevelSection(compose, "networks");
+    expect(networks).toMatch(/^ {2}bacnet-sim:\s*\{\s*internal:\s*true\s*\}\s*$/m);
+  });
+
+  it("only `ingest` and `bacnet-sim` join `bacnet-sim`, and `postgres` never does", () => {
+    // T3i — a third member would share a network with the simulator;
+    // `postgres` would put the database one hop from it.
+    const members = serviceNames(compose).filter((name) =>
+      networksOf(serviceBlock(compose, name)).includes("bacnet-sim"),
+    );
+    expect(members.sort()).toEqual(["bacnet-sim", "ingest"]);
+    expect(networksOf(serviceBlock(compose, "postgres"))).not.toContain("bacnet-sim");
+  });
+
+  it("the bacnet-sim service joins `bacnet-sim` and nothing else", () => {
+    // T3j — not `default`, not `ingest`, not `modbus-sim`.
+    expect(networksOf(serviceBlock(compose, "bacnet-sim"))).toEqual(["bacnet-sim"]);
+  });
+
   it("the postgres service joins `default`, `ingest` and `ml`", () => {
     // T4 — naming any network drops the implicit `default`, so it must be
     // listed explicitly for postgres to still be reached by every other
@@ -221,13 +259,13 @@ describe("F4.61 — the ingest network topology (ADR 0016 Amendment 8, Decisions
     expect(networks).toEqual(["default", "ingest", "ml"]);
   });
 
-  it("no service other than ingest, postgres, web, ml and modbus-sim declares `networks:`", () => {
+  it("no service other than ingest, postgres, web, ml, modbus-sim and bacnet-sim declares `networks:`", () => {
     // T5 — every other service stays on `default` alone, so the key has no use
     // there, and refusing the key itself holds in every YAML form: a map, an
     // alias or a quoted item would each slip past a parse of the list. `ml`
     // joins its internal network alone (tests/e1.1-ml-compose.test.ts);
-    // `modbus-sim` its own (T3g).
-    const declared = new Set(["postgres", "ingest", "web", "ml", "modbus-sim"]);
+    // `modbus-sim` its own (T3g), `bacnet-sim` its own (T3j).
+    const declared = new Set(["postgres", "ingest", "web", "ml", "modbus-sim", "bacnet-sim"]);
     const others = serviceNames(compose).filter((name) => !declared.has(name));
     const declaring = others.filter((name) => /^ {4}networks:/m.test(serviceBlock(compose, name)));
     expect(declaring).toEqual([]);
@@ -249,6 +287,7 @@ describe("F4.61 — the ingest network topology (ADR 0016 Amendment 8, Decisions
         "minio",
         "migrate",
         "modbus-sim",
+        "bacnet-sim",
       ]),
     );
   });
@@ -274,6 +313,13 @@ describe("F4.61 — the ingest network topology (ADR 0016 Amendment 8, Decisions
     // through; it never names `modbus-sim` itself, so a stack without the
     // `modbus` profile allows no Modbus host.
     expect(serviceBlock(compose, "ingest")).toMatch(/^ {6}MODBUS_TCP_HOSTS: \$\{MODBUS_TCP_HOSTS:-\}\s*$/m);
+  });
+
+  it("the ingest service's BACNET_HOSTS defaults to empty (fail closed)", () => {
+    // T7c — ADR 0143 decision 10: unset or empty, the cloud host dials no
+    // BACnet device. The line passes the operator's `.env` value through and
+    // never names `bacnet-sim` itself.
+    expect(serviceBlock(compose, "ingest")).toMatch(/^ {6}BACNET_HOSTS: \$\{BACNET_HOSTS:-\}\s*$/m);
   });
 
   it("the compose file uses no YAML merge key and no `extends:`", () => {
@@ -338,6 +384,113 @@ describe("F1.2 — the Modbus simulator service (ADR 0016 Amendment 10 (b), ADR 
     expect(source).toMatch(/from "node:net"/);
     expect(source).not.toMatch(/["'](?:node:)?(?:http|https|http2|dgram|tls)["']|["'](?:pg|prom-client|dotenv)["']/);
     expect(source).not.toMatch(/DATABASE_URL/);
+  });
+});
+
+describe("F1.3 — the BACnet simulator service (ADR 0143 decision 17, plan PR 10)", () => {
+  const compose = withoutComments(readFileSync(composePath, "utf8"));
+  const block = () => serviceBlock(compose, "bacnet-sim");
+  const dockerfile = () => readFileSync(join(bacnetSimDir, "Dockerfile"), "utf8");
+
+  it("runs only under the `bacnet` compose profile", () => {
+    // B1 — `docker compose up` without `--profile bacnet` creates no simulator.
+    expect(block()).toMatch(/^ {4}profiles:\s*\["bacnet"\]\s*$/m);
+  });
+
+  it("publishes no port to the host", () => {
+    // B2 — docker-proxy drops BACnet/IP UDP across a published port (decision
+    // 17), and the key itself is refused as for `ingest` (T7).
+    expect(block()).not.toMatch(/^ {4}ports:/m);
+  });
+
+  it("carries no database URL and reads no env file", () => {
+    // B3 — an `env_file:` could bring a `DATABASE_URL` in that no text match sees.
+    expect(block()).not.toMatch(/DATABASE_URL/);
+    expect(block()).not.toMatch(/^ {4}env_file:/m);
+  });
+
+  it("builds from `infra/bacnet-sim/Dockerfile`", () => {
+    // B4 — a C build of a pinned tag, not the pnpm sim image.
+    expect(block()).toMatch(/^ {6}context: infra\/bacnet-sim\s*$/m);
+    expect(block()).toMatch(/^ {6}dockerfile: Dockerfile\s*$/m);
+  });
+
+  it("the Dockerfile pins the tag and the commit hash and fails unless the fetched commit equals it", () => {
+    // B5 — ruling P10 (a), amended by the owner 2026-12-03: the image is not
+    // built in CI, so what it fetches is pinned here, by tag AND by commit
+    // hash (not by a tarball digest). The tag is `bacnet-stack-1.7.0`, the
+    // commit `03acade7…`; the build fetches the tag shallowly and stops unless
+    // `FETCH_HEAD` resolves to that commit. Comment lines are stripped, so
+    // prose about the check cannot satisfy it.
+    const text = dockerfile().replace(/^\s*#.*$/gm, "");
+    expect(text).toMatch(/^ARG BACNET_STACK_TAG=bacnet-stack-1\.7\.0\s*$/m);
+    expect(text).toMatch(/^ARG BACNET_STACK_COMMIT=03acade70f4586b4f9aacd77c13d63f6192a021c\s*$/m);
+    // Fetch, check and checkout are ONE `&&` chain (continuation lines), so a
+    // failed check stops the build; a `;` or a separate RUN would not.
+    expect(text).toMatch(
+      /git fetch --depth 1 https:\/\/github\.com\/bacnet-stack\/bacnet-stack "refs\/tags\/\$\{BACNET_STACK_TAG\}" \\\n && test "\$\(git rev-parse 'FETCH_HEAD\^\{commit\}'\)" = "\$\{BACNET_STACK_COMMIT\}" \\\n && git checkout --detach "\$\{BACNET_STACK_COMMIT\}"/,
+    );
+    expect(text).not.toMatch(/git clone|sha256sum|\.tar\.gz/);
+  });
+
+  it("git is installed in the build stage only", () => {
+    // B5b — the runtime image carries `bacserv`, `bacwpm` and the driver, no git.
+    const stages = dockerfile()
+      .replace(/^\s*#.*$/gm, "")
+      .split(/^FROM /m)
+      .filter((stage) => stage.trim() !== "");
+    expect(stages).toHaveLength(2);
+    expect(stages[0]).toMatch(/apt-get install[^\n]*\bgit\b|apt-get install[^\n]*\\\n[^\n]*\bgit\b/);
+    expect(stages[1]).not.toMatch(/\bgit\b/);
+  });
+
+  it("the Dockerfile builds `bacserv` and the one write tool, and copies the driver beside them", () => {
+    // B6 — decision 17: `bacserv` plus a value driver in one container.
+    // Comment lines are stripped, so a commented-out `make` cannot satisfy it.
+    const text = dockerfile().replace(/^\s*#.*$/gm, "");
+    expect(text).toMatch(/\bmake\b[^\n]*\bserver\b/);
+    expect(text).toMatch(/\bmake\b[^\n]*\bwritepropm\b/);
+    expect(text).toMatch(/^COPY drive-values\.sh /m);
+    expect(text).not.toMatch(/^EXPOSE\b/m);
+  });
+
+  it("the runtime stage runs as a non-root user", () => {
+    // B5c — security review: `bacserv` binds 47808 and the write tool 47809,
+    // both above 1024, so nothing needs root. The last `USER` of the runtime
+    // stage is a numeric, non-zero uid.
+    const stages = dockerfile()
+      .replace(/^\s*#.*$/gm, "")
+      .split(/^FROM /m)
+      .filter((stage) => stage.trim() !== "");
+    const users = [...stages[1].matchAll(/^USER\s+(\S+)\s*$/gm)].map((match) => match[1]);
+    expect(users.length).toBeGreaterThan(0);
+    expect(users[users.length - 1]).toMatch(/^(?!0$)[0-9]+$/);
+    expect(stages[1]).toMatch(/\buseradd\b[^\n]*-u 10001\b/);
+  });
+
+  it("no file outside `infra/bacnet-sim/` and `docs/` names a BACnet write tool", () => {
+    // B7 — decision 17: the driver's writes are the simulator's own and never
+    // pass through the adapter. The tool names are `bacwp` and `bacwpm`;
+    // prose in `docs/` (the ADR, the plan, the setup guide) may name them.
+    const files = execFileSync("git", ["ls-files", "-z"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    })
+      .split("\0")
+      .filter((file) => file !== "")
+      .filter((file) => !file.startsWith("infra/bacnet-sim/") && !file.startsWith("docs/"))
+      .filter((file) => file !== "tests/f4.61-ingest-network-isolation.test.ts")
+      .filter((file) => !/\.(?:png|jpe?g|gif|ico|woff2?|ttf|pdf|zip|gz|lock|svg)$/i.test(file));
+    expect(files.length).toBeGreaterThan(100);
+    const offenders = files.filter((file) => {
+      try {
+        return /\bbacwpm?\b/.test(readFileSync(join(repoRoot, file), "utf8"));
+      } catch {
+        return false;
+      }
+    });
+    expect(offenders).toEqual([]);
   });
 });
 
