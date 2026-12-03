@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, vi, type Mock } from "vitest";
 
@@ -197,4 +197,27 @@ export async function storedTimeoutAndDelayAreSentBack(): Promise<void> {
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
   expect(write.mock.calls[0]?.[1]).toMatchObject({ timeoutMs: 2500, interRequestDelayMs: 25, pollIntervalMs: 30_000, profileId: P1 });
+}
+
+const B1 = "66666666-6666-4666-8666-666666666663";
+
+function bacnetProfile(id: string, code: string, version: number): DeviceProfileDto {
+  return {
+    ...profile(id, code, version),
+    protocol: "bacnet",
+    registers: [{ sourceKey: "temp", objectType: "analog-input", objectInstance: 1, scale: 1, offset: 0 }],
+  } as DeviceProfileDto;
+}
+
+/** R7 (`F1.3` PR 7 review) — the picker offers Modbus profiles only; a BACnet one of the same code and version is never offered or chosen. */
+export async function aBacnetProfileIsNeverOffered(): Promise<void> {
+  stub([bacnetProfile(B1, "selec-mfm384", 1), profile(P1, "selec-mfm384", 1)]);
+  renderDialog();
+  const picker = (await screen.findByRole("option", { name: /selec-mfm384 v1/ })).closest("select") as HTMLSelectElement;
+  expect(picker.value).toBe(P1);
+  expect([...picker.options].map((o) => o.value)).toEqual(["", P1]);
+  cleanup();
+  stub([bacnetProfile(B1, "ahu", 1)]);
+  renderDialog();
+  expect(await screen.findByText(/has no device profiles yet/)).toBeInTheDocument();
 }

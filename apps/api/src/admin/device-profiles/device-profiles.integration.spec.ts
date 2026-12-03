@@ -526,10 +526,11 @@ export async function assertASaveCannotChangeTheProtocol(ctx: DeviceProfileFixtu
   expect([await snapshot(ctx.observer, bacnet.id), await snapshot(ctx.observer, modbus.id)]).toEqual(before);
   expect(await rejection(ctx.svc.saveVersion(ctx.adminB, bacnet.id, saveBody(1)))).toBeInstanceOf(NotFoundException);
 
-  const { rows } = await ctx.observer.query("SELECT 1 FROM bms.audit_log WHERE entity_id = ANY($1::uuid[]) AND action = $2", [
-    [bacnet.id, modbus.id],
-    "master.device_profile.save_version",
-  ]);
+  // A saved version's audit row names the new row's id, so look it up by the profile's code.
+  const { rows } = await ctx.observer.query(
+    "SELECT 1 FROM bms.audit_log WHERE organization_id = $1 AND payload->>'code' = ANY($2::text[]) AND action = $3",
+    [ctx.orgA, [bacnet.code, modbus.code], "master.device_profile.save_version"],
+  );
   expect(rows).toEqual([]);
 }
 

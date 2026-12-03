@@ -66,7 +66,9 @@ export function RtuModbusDialog({ rtu, onDone }: { rtu: AdminRtuDto; onDone: () 
     queryFn: () => fetchDeviceProfiles(organizationId),
     enabled: organizationId !== "",
   });
-  const profiles = profilesQ.data ?? [];
+  // `F1.3`: the organization may hold BACnet profiles too (one code can exist under both
+  // protocols); this dialog binds a Modbus RTU, so it offers Modbus profiles only.
+  const profiles = (profilesQ.data ?? []).filter((p) => p.protocol === "modbus_tcp");
   const boundId =
     stored?.profile === null || stored === null
       ? ""
