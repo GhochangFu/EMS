@@ -97,6 +97,8 @@ const RTU = {
   tls: null,
   payloadFormat: null,
   credentialsSet: false,
+  // `F1.3` (plan T9.1): the BACnet summary, `null` on a row that is not BACnet.
+  bacnet: null,
 };
 
 const MODBUS = {

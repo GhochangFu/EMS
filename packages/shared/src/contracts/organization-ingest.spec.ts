@@ -71,6 +71,7 @@ export function runTheResponsesRequireTheSwitch(): void {
     payloadFormat: null,
     credentialsSet: null,
     modbus: null,
+    bacnet: null,
     organizationDefaultPollIntervalMs: null,
   };
   const parsed = adminRtuDtoSchema.safeParse({ ...rtu, organizationIngestEnabled: false });

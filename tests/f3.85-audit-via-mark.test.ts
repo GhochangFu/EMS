@@ -185,6 +185,12 @@ const NOT_CATALOG_WRITERS: readonly { readonly file: string; readonly route: Rou
     route: { method: "PUT", path: "/admin/rtus/:id/modbus" },
     auditMethods: ["bind"],
   },
+  // `F1.3` (ADR 0143 decision 15, plan C19): the BACnet bind has no catalog entry in F1.3.
+  {
+    file: "apps/api/src/admin/rtus/rtus-bacnet.service.ts",
+    route: { method: "PUT", path: "/admin/rtus/:id/bacnet" },
+    auditMethods: ["bind"],
+  },
   // `E3.1` (ADR 0122 decision 10): a checklist item is added and ticked on the ticket, by hand.
   {
     file: "apps/api/src/work-orders/work-order-task-add.service.ts",

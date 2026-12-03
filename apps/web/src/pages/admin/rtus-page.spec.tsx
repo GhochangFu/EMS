@@ -66,6 +66,7 @@ function rtu(overrides: Partial<AdminRtuDto>): AdminRtuDto {
     payloadFormat: null,
     credentialsSet: null,
     modbus: null,
+    bacnet: null,
     organizationDefaultPollIntervalMs: null,
     ...overrides,
   };
@@ -371,4 +372,58 @@ export async function theModbusActionNeedsAMasterDataRole(): Promise<void> {
   const row = await rowOf("RM2-BARE");
   expect(within(row).getByRole("button", { name: "Edit" })).toBeInTheDocument();
   expect(within(row).queryByRole("button", { name: "Modbus settings" })).toBeNull();
+  // `F1.3`: nor the BACnet one.
+  expect(within(row).queryByRole("button", { name: "BACnet settings" })).toBeNull();
+}
+
+/**
+ * RB1 (`F1.3`, ADR 0143 decision 15, plan T9.4) — **BACnet settings** is a row action on an RTU with
+ * no connection row and on a BACnet one, never on an MQTT or a Modbus one (the API's 409), and it
+ * opens that RTU's dialog; a bound RTU names its profile version in a `BACnet:` pill.
+ */
+export async function theBacnetActionFollowsTheConnection(): Promise<void> {
+  const mqtt = rtu({ code: "RB1-MQTT", tls: true, credentialsSet: false });
+  const liveMqtt = rtu({ id: "44444444-4444-4444-8444-444444444461", code: "RB1-LIVE", sourceType: "mqtt", tls: null, credentialsSet: null });
+  const bare = rtu({ id: "44444444-4444-4444-8444-444444444462", code: "RB1-BARE", sourceType: "catalog", tls: null, credentialsSet: null });
+  const modbus = rtu({
+    id: "44444444-4444-4444-8444-444444444463",
+    code: "RB1-MB",
+    sourceType: "catalog",
+    tls: null,
+    credentialsSet: false,
+    modbus: { host: "10.0.0.5", port: 502, unitId: 1, timeoutMs: null, interRequestDelayMs: null, pollIntervalMs: null, profile: null, registerCount: 0 },
+  });
+  const bacnet = rtu({
+    id: "44444444-4444-4444-8444-444444444464",
+    code: "RB1-BAC",
+    displayName: "Spec air handler",
+    sourceType: "catalog",
+    tls: null,
+    credentialsSet: false,
+    bacnet: {
+      host: "10.0.0.9",
+      port: 47808,
+      deviceInstance: 1234,
+      timeoutMs: null,
+      retries: null,
+      covLifetimeSeconds: null,
+      covMaxSubscriptions: 32,
+      pollIntervalMs: null,
+      profile: { code: "ahu-9", version: 3 },
+      pointCount: 6,
+    },
+  });
+  renderPage([mqtt, liveMqtt, bare, modbus, bacnet]);
+  vi.spyOn(rtusApi, "fetchAdminRtuSummary").mockReturnValue(new Promise(() => undefined));
+  for (const code of ["RB1-MQTT", "RB1-LIVE", "RB1-MB"]) {
+    expect(within(await rowOf(code)).queryByRole("button", { name: "BACnet settings" }), code).toBeNull();
+  }
+  expect(within(await rowOf("RB1-BARE")).getByRole("button", { name: "BACnet settings" })).toBeInTheDocument();
+  const row = await rowOf("RB1-BAC");
+  expect(within(row).getByText("BACnet: ahu-9 v3")).toBeInTheDocument();
+  // A BACnet RTU is not offered the Modbus dialog: its row is another protocol.
+  expect(within(row).queryByRole("button", { name: "Modbus settings" })).toBeNull();
+  await userEvent.click(within(row).getByRole("button", { name: "BACnet settings" }));
+  screen.getByRole("dialog", { name: "BACnet settings — Spec air handler" });
+  expect((screen.getByLabelText("Device instance") as HTMLInputElement).value).toBe("1234");
 }

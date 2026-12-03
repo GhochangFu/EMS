@@ -125,6 +125,7 @@ const COMMITTED_RTU = {
   credentialsSet: true,
   // F1.2 (ADR 0141, plan T7.1): so do these two.
   modbus: null,
+  bacnet: null,
   organizationDefaultPollIntervalMs: null,
 };
 

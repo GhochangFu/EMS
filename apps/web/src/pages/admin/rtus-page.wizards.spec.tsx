@@ -54,6 +54,7 @@ const RTU: AdminRtuDto = {
   payloadFormat: null,
   credentialsSet: null,
   modbus: null,
+  bacnet: null,
   organizationDefaultPollIntervalMs: null,
 };
 

@@ -77,6 +77,7 @@ const RTU: AdminRtuDto = {
     profile: { code: "selec-mfm384", version: 1 },
     registerCount: 12,
   },
+  bacnet: null,
   organizationDefaultPollIntervalMs: 60_000,
 };
 

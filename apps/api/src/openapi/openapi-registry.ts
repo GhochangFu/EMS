@@ -84,6 +84,8 @@ import {
   // `F1.2` (ADR 0141 decisions 10, 15): the RTU Modbus bind and the organization default interval.
   setOrganizationPollIntervalBodySchema,
   setRtuModbusBodySchema,
+  // `F1.3` (ADR 0143 decision 15): the RTU BACnet bind.
+  setRtuBacnetBodySchema,
   // `F4.365` (ADR 0134): the tariff reads and the location mapping bodies.
   createLocationTariffBodySchema,
   createTariffVersionBodySchema,
@@ -512,6 +514,8 @@ export const REQUEST_SCHEMAS: Record<string, ZodTypeAny> = {
   RtusAdminController_replaceCredentials: replaceRtuCredentialsBodySchema,
   // `F1.2` (ADR 0141 decision 15, plan T7.2): the Modbus bind; the service parses it.
   RtusAdminController_setModbus: setRtuModbusBodySchema,
+  // `F1.3` (ADR 0143 decision 15, plan T9.3): the BACnet bind; the service parses it.
+  RtusAdminController_setBacnet: setRtuBacnetBodySchema,
   RulesController_archiveRule: ruleLifecycleBodySchema,
   RulesController_createDraft: ruleDraftBodySchema,
   // `F4.289`: `POST /rules/batch` (excluded from the copilot catalog until PR 2).

@@ -28,6 +28,7 @@ import { DeviceHealthTiles } from "../../components/admin/device-health-tiles";
 import { IngestHostBanner } from "../../components/admin/ingest-host-banner";
 import { RtuHealthCells } from "../../components/admin/rtu-health-cells";
 import { RtuCredentialsDialog } from "../../components/admin/rtu-credentials-dialog";
+import { RtuBacnetDialog } from "../../components/admin/rtu-bacnet-dialog";
 import { RtuModbusDialog } from "../../components/admin/rtu-modbus-dialog";
 import { RtuPayloadFormatWizard } from "../../components/admin/rtu-payload-format-wizard";
 import { RtuStatusWizard, RtuWizard } from "../../components/admin/rtu-wizards";
@@ -86,7 +87,9 @@ export function RtusAdminPage({ user }: RtusAdminPageProps) {
   const canReplaceCredentials = user.role === "admin" || user.role === "organization_admin";
   /** `F1.2` (ADR 0141 decision 15, plan T7.4) — the RTU whose Modbus settings dialog is open. */
   const [modbusTarget, setModbusTarget] = useState<AdminRtuDto | null>(null);
-  const canBindModbus = isMasterDataAdmin(user.role);
+  const canBindProfile = isMasterDataAdmin(user.role);
+  /** `F1.3` (ADR 0143 decision 15, plan T9.4) — the RTU whose BACnet settings dialog is open; the same gate. */
+  const [bacnetTarget, setBacnetTarget] = useState<AdminRtuDto | null>(null);
   /** `F3.16` — the RTU whose drop history drawer is open. */
   const [dropsTarget, setDropsTarget] = useState<AdminRtuDto | null>(null);
 
@@ -241,6 +244,10 @@ export function RtusAdminPage({ user }: RtusAdminPageProps) {
                     {item.modbus?.profile ? (
                       <StatusPill label={`Modbus: ${item.modbus.profile.code} v${item.modbus.profile.version}`} tone="info" />
                     ) : null}
+                    {/* F1.3: the profile version a BACnet RTU's points were copied from. */}
+                    {item.bacnet?.profile ? (
+                      <StatusPill label={`BACnet: ${item.bacnet.profile.code} v${item.bacnet.profile.version}`} tone="info" />
+                    ) : null}
                     {/* F4.333: whether a credential is stored — never the value. */}
                     {item.credentialsSet === true ? <StatusPill label="Credentials set" tone="ok" /> : null}
                   </div>
@@ -286,7 +293,7 @@ export function RtusAdminPage({ user }: RtusAdminPageProps) {
                     {/* F1.2: a Modbus row, or no connection row yet (`tls` and `credentialsSet` both null) on
                         an RTU that is not MQTT by its own source type (review H1: the host reads
                         `protocol ?? source_type`, so that RTU is a live MQTT one; the API 409s it). */}
-                    {canBindModbus &&
+                    {canBindProfile &&
                     (item.modbus !== null ||
                       (item.tls === null && item.credentialsSet === null && item.sourceType !== "mqtt")) ? (
                       <button
@@ -295,6 +302,19 @@ export function RtusAdminPage({ user }: RtusAdminPageProps) {
                         onClick={() => setModbusTarget(item)}
                       >
                         Modbus settings
+                      </button>
+                    ) : null}
+                    {/* F1.3: a BACnet row, or no connection row yet on an RTU that is not MQTT by its own
+                        source type (the same rule as Modbus settings; the API 409s any other row). */}
+                    {canBindProfile &&
+                    (item.bacnet !== null ||
+                      (item.tls === null && item.credentialsSet === null && item.sourceType !== "mqtt")) ? (
+                      <button
+                        type="button"
+                        className="text-xs font-semibold text-ink-muted"
+                        onClick={() => setBacnetTarget(item)}
+                      >
+                        BACnet settings
                       </button>
                     ) : null}
                     {item.tls !== null && canReplaceCredentials ? (
@@ -343,6 +363,8 @@ export function RtusAdminPage({ user }: RtusAdminPageProps) {
       {formatTarget ? <RtuPayloadFormatWizard rtu={formatTarget} onDone={() => setFormatTarget(null)} /> : null}
 
       {modbusTarget ? <RtuModbusDialog rtu={modbusTarget} onDone={() => setModbusTarget(null)} /> : null}
+
+      {bacnetTarget ? <RtuBacnetDialog rtu={bacnetTarget} onDone={() => setBacnetTarget(null)} /> : null}
 
       {credentialsTarget ? (
         <RtuCredentialsDialog rtu={credentialsTarget} onDone={() => setCredentialsTarget(null)} />

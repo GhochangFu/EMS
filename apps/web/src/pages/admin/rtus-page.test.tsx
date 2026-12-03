@@ -16,6 +16,7 @@ import {
   aReleasedTopicIsNamedOnTheRow,
   theModbusActionFollowsTheConnection,
   theModbusActionNeedsAMasterDataRole,
+  theBacnetActionFollowsTheConnection,
 } from "./rtus-page.spec";
 
 /** `F3.86` PR 3a: the form is a wizard, and a walk through its steps takes seconds under jsdom. */
@@ -80,7 +81,11 @@ describe("F4.182 RTUs admin page — device ID (rtu_code)", () => {
     await theModbusActionFollowsTheConnection();
   });
 
-  it("RM2 a role outside master data sees no Modbus settings action (F1.2 review L3)", async () => {
+  it("RM2 a role outside master data sees no Modbus or BACnet settings action (F1.2 review L3, F1.3)", async () => {
     await theModbusActionNeedsAMasterDataRole();
+  });
+
+  it("RB1 BACnet settings shows on an unconnected or BACnet RTU, never an MQTT or Modbus one (F1.3)", async () => {
+    await theBacnetActionFollowsTheConnection();
   });
 }, WIZARD_WALK_MS);

@@ -311,6 +311,7 @@ function rtu(id: string, code: string, active: boolean): AdminRtuDto {
     payloadFormat: null,
     credentialsSet: null,
     modbus: null,
+    bacnet: null,
     organizationDefaultPollIntervalMs: null,
   };
 }

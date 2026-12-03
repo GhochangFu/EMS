@@ -70,6 +70,8 @@ const ACCENT_FILL_FILES: Record<string, number> = {
   "apps/web/src/components/admin/organization-poll-interval-dialog.tsx": 1,
   // `F1.2` (ADR 0141 decision 15, plan T7.4): the Modbus settings dialog's primary Save button.
   "apps/web/src/components/admin/rtu-modbus-dialog.tsx": 1,
+  // `F1.3` (ADR 0143 decision 15, plan T9.4): the BACnet settings dialog's primary Save button.
+  "apps/web/src/components/admin/rtu-bacnet-dialog.tsx": 1,
   "apps/web/src/components/appearance/appearance-panel.tsx": 2,
   "apps/web/src/components/asset-history/range-picker.tsx": 1,
   "apps/web/src/components/asset-templates/alarms-tab.tsx": 1,

@@ -167,4 +167,6 @@ export * from "./degradation";
 export * from "./device-profiles";
 // `F1.2` (ADR 0141 decisions 10, 15): the RTU Modbus bind and the organization default poll interval.
 export * from "./rtu-modbus";
+// `F1.3` (ADR 0143 decisions 5, 6, 15): the RTU BACnet bind.
+export * from "./rtu-bacnet";
 export * from "./organization-poll-interval";

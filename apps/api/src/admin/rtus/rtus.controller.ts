@@ -25,6 +25,7 @@ import { replaceRtuCredentialsBodySchema } from "@bms/shared";
 import { CurrentUser } from "../../auth/current-user.decorator";
 import { JwtAuthGuard } from "../../auth/jwt-auth.guard";
 import { idParamSchema, parseActiveFilter } from "../admin.schema";
+import { RtusBacnetService } from "./rtus-bacnet.service";
 import { RtusCredentialsService } from "./rtus-credentials.service";
 import { RtusModbusService } from "./rtus-modbus.service";
 import { RtusAdminService } from "./rtus.service";
@@ -36,6 +37,7 @@ export class RtusAdminController {
     private readonly service: RtusAdminService,
     private readonly credentials: RtusCredentialsService,
     private readonly modbus: RtusModbusService,
+    private readonly bacnet: RtusBacnetService,
   ) {}
 
   @Get()
@@ -139,6 +141,16 @@ export class RtusAdminController {
   @Put(":id/modbus")
   async setModbus(@Param("id") id: string, @Body() body: unknown, @CurrentUser() user: JwtPayload) {
     return this.modbus.bind(user, idParamSchema.parse(id), body);
+  }
+
+  /**
+   * `F1.3` (ADR 0143 decisions 5, 6 and 15, plan T9.3) — binds the RTU to a BACnet device profile of
+   * its organization and sets its BACnet/IP connection; the points are copied from the profile.
+   * The service parses the body (`setRtuBacnetBodySchema`, `.strict()`), so a bad one is a 400.
+   */
+  @Put(":id/bacnet")
+  async setBacnet(@Param("id") id: string, @Body() body: unknown, @CurrentUser() user: JwtPayload) {
+    return this.bacnet.bind(user, idParamSchema.parse(id), body);
   }
 
   @Post(":id/deactivate")
