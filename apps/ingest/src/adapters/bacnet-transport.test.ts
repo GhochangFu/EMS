@@ -4,6 +4,7 @@ import {
   assertAFailedLookupOrBindRejectsOpen,
   assertAReplyFromAnotherPeerIsDropped,
   assertASocketErrorReachesTheListener,
+  assertTheLibraryClassIsFoundUnderEitherInterop,
   assertCloseClosesTheSocketOnce,
   assertCovRoundTripsInOurTerms,
   assertEachLibraryFailureMapsToItsKind,
@@ -37,6 +38,9 @@ describe("F1.3 — the BACnet transport (plan T6.3, ADR 0143 decision 5)", () =>
   });
   it("R9 drops a reply from any peer but the device (security review B1)", async () => {
     await assertAReplyFromAnotherPeerIsDropped();
+  });
+  it("R10 finds the library class under Node's and Vite's interop (review)", () => {
+    assertTheLibraryClassIsFoundUnderEitherInterop();
   });
   it("R8 decodes the values captured from bacserv", () => {
     assertTheS4CapturedValuesDecode();

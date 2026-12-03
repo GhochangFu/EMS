@@ -1,9 +1,14 @@
+import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { expect } from "vitest";
 
 import { startBacnetTestDevice, type BacnetTestDevice } from "../testing/bacnet-test-device.js";
 import {
   BacnetLookupError,
   BacnetSocketError,
+  bacnetClientClassOf,
   classifyBacnetFailure,
   createBacnetTransport,
   decodeBacnetDatum,
@@ -346,6 +351,37 @@ export async function assertAReplyFromAnotherPeerIsDropped(): Promise<void> {
     for (const forger of forgers) await forger.close();
     await tearDown(link, device);
   }
+}
+
+/**
+ * R10 — review SHOULD-FIX 3, the library's default import. Node's ESM loader
+ * hands this CommonJS package over as `module.exports`, whose `.default` is
+ * the class (spike S1); Vite's interop, which runs these tests, hands over the
+ * class itself. The selector takes either and refuses anything else, and a
+ * child Node process (no Vite) shows the shape the shipped build gets.
+ */
+export function assertTheLibraryClassIsFoundUnderEitherInterop(): void {
+  class Stand {}
+  expect(bacnetClientClassOf(Stand)).toBe(Stand);
+  expect(bacnetClientClassOf({ default: Stand })).toBe(Stand);
+  for (const shape of [{}, { default: {} }, null, undefined, "client"]) {
+    expect(() => bacnetClientClassOf(shape), JSON.stringify(shape)).toThrow("@bacnet-js/client exports no client class");
+  }
+  // Vite's shape is the one every other test here constructs a client through. Node's own
+  // loader, in a child process with no Vite, gives the `.default` shape the build ships with.
+  const ingestRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+  const probe = [
+    'import imported from "@bacnet-js/client";',
+    "const inner = imported?.default;",
+    "process.stdout.write(JSON.stringify({",
+    "  top: typeof imported,",
+    "  inner: typeof inner,",
+    "  constructs: typeof inner === 'function' && typeof inner.prototype?.readPropertyMultiple === 'function',",
+    "}));",
+  ].join("\n");
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", probe], { cwd: ingestRoot, encoding: "utf8", timeout: 20_000 });
+  expect(child.stderr).toBe("");
+  expect(JSON.parse(child.stdout)).toEqual({ top: "object", inner: "function", constructs: true });
 }
 
 /** R8 — the values bacserv sent in spike S4 decode to our terms. */

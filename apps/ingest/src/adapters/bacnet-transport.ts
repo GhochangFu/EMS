@@ -34,14 +34,21 @@ import type { BacnetObjectType } from "@bms/shared/ingest";
  */
 
 /**
- * The library's class. Under Node's ESM loader the default import of this
- * CommonJS package is `module.exports`, whose `.default` is the class (spike
- * S1); Vite's interop, which the test runner uses, hands over the class
- * itself. Both are accepted, so the tests run the code that ships.
+ * The library's class from its default import. Under Node's ESM loader, which
+ * the shipped build runs on, the default import of this CommonJS package is
+ * `module.exports`, whose `.default` is the class (spike S1); Vite's interop,
+ * which the test runner uses, hands over the class itself. The tests run the
+ * second shape; `bacnet-transport.spec.ts` R10 holds this selector on both and
+ * shows, in a child Node process, that the first is what the build gets.
  */
-const libraryDefault: unknown = bacnet;
-const BACnetClient: typeof bacnet.default =
-  typeof libraryDefault === "function" ? (libraryDefault as typeof bacnet.default) : bacnet.default;
+export function bacnetClientClassOf(imported: unknown): typeof bacnet.default {
+  if (typeof imported === "function") return imported as typeof bacnet.default;
+  const inner = (imported as { default?: unknown } | null | undefined)?.default;
+  if (typeof inner === "function") return inner as typeof bacnet.default;
+  throw new Error("@bacnet-js/client exports no client class");
+}
+
+const BACnetClient = bacnetClientClassOf(bacnet);
 type Client = InstanceType<typeof BACnetClient>;
 
 /** The BACnet/IP port. A sender on it is reported by its bare address (spike S2). */

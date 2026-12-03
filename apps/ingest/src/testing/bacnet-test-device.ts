@@ -14,6 +14,7 @@ import type { BacnetObjectType } from "@bms/shared/ingest";
 import {
   BACNET_WILDCARD_INSTANCE,
   BacnetLibraryTransport,
+  bacnetClientClassOf,
   realBacnetSocketFactory,
   type BacnetSocketFactory,
 } from "../adapters/bacnet-transport.js";
@@ -37,9 +38,7 @@ import {
  */
 
 /** The class, under Node's ESM interop (`.default`, spike S1) or Vite's (the class itself). */
-const libraryDefault: unknown = bacnet;
-const BACnetClient: typeof bacnet.default =
-  typeof libraryDefault === "function" ? (libraryDefault as typeof bacnet.default) : bacnet.default;
+const BACnetClient = bacnetClientClassOf(bacnet);
 
 const OBJECT_TYPE_IDS: Readonly<Record<BacnetObjectType, number>> = {
   "analog-input": ObjectType.ANALOG_INPUT,
