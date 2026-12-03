@@ -36,7 +36,7 @@ import { MasterDataAuditService } from "../master-data-audit.service";
 import { OnboardingChatService } from "./onboarding-chat.service";
 import { CREDENTIALS_RTU_MOVED, credentialsSetAudit } from "./onboarding-credentials-audit";
 import { OnboardingCommitService } from "./onboarding-commit.service";
-import { deviceProfileLookup, resolveWorkbookProfiles } from "./onboarding-device-profiles";
+import { deviceProfileLookup } from "./onboarding-device-profiles";
 import { OnboardingCatalogService } from "./onboarding-catalog.service";
 import { OnboardingTemplateCatalogService } from "./onboarding-template-catalog.service";
 import { OnboardingExcelService } from "./onboarding-excel.service";
@@ -44,18 +44,12 @@ import { OnboardingInventoryService } from "./onboarding-inventory.service";
 import { looksLikeCredential } from "./onboarding-credential-detect";
 import { attachCommitProposal, draftHash } from "./onboarding-commit-proposal";
 import {
-  NOTHING_TO_UNDO_REPLY,
   checkpointLabel,
-  cutRingBefore,
   isUndoPhrase,
   nextSeq,
   pushCheckpoint,
   readCheckpoints,
-  restoreSections,
   takeCheckpoint,
-  undidActionLine,
-  undoReply,
-  type Checkpoint,
 } from "./onboarding-checkpoints";
 import { draftCountProblem, draftRecordProblem } from "./onboarding-draft-caps";
 import { withDiscoveryOf } from "./onboarding-discovery-state";
@@ -66,9 +60,10 @@ import type { OnboardingDraftInput, RollbackBody, SetCredentialsBody } from "./o
 import { keepRedactedValues, redactDraftForClient, rtuSecretKey } from "./onboarding-redaction";
 import { lockedByNameOf, mapSessionRow } from "./onboarding-session-dto";
 import { OnboardingValidateService } from "./onboarding-validate.service";
+import { restoreTo, undoLastStep, type OnboardingRestoreDeps } from "./onboarding-restore";
+import { uploadExcelToSession, type OnboardingUploadDeps } from "./onboarding-upload";
 import {
   DRAFT_CHANGED_SINCE_LOAD,
-  DRAFT_TOO_DEEP_FOR_TURN,
   SESSION_NO_LONGER_DRAFT,
   assertSessionStillDraft,
   assertSessionUnlocked,
@@ -412,7 +407,7 @@ export class OnboardingService {
     // F3.25 (ADR 0094 decision 6): the undo phrase is matched by code too —
     // after the ADR 0022 refusal above, before any model call below.
     if (isUndoPhrase(message)) {
-      return this.undoLastStep(session, message);
+      return undoLastStep(this.restoreDeps(), session, message);
     }
 
     const draft = session.draft as OnboardingDraft;
@@ -680,7 +675,7 @@ export class OnboardingService {
     if (!target) {
       throw new NotFoundException("Checkpoint not found");
     }
-    return this.restoreTo(session, target);
+    return restoreTo(this.restoreDeps(), session, target);
   }
 
   /** Validates draft without committing. */
@@ -738,82 +733,7 @@ export class OnboardingService {
       throw new ForbiddenException("Session is not editable");
     }
 
-    const draft = session.draft as OnboardingDraft;
-    // F4.157 / ADR 0077 decision 7: the parser checks the type cell against the
-    // live vocabulary, read here so the parser itself stays free of the database.
-    const locationTypeCodes = await this.activeLocationTypeCodes();
-    const parsed = this.excelService.parseUpload(buffer, locationTypeCodes);
-    await resolveWorkbookProfiles(this.tenantDb, session.organizationId, parsed);
-    const orgPointKeys = await this.catalogService.listPointKeys(session.organizationId);
-    const useExistingPointKeys = orgPointKeys.length > 0;
-    const patch = this.excelService.toDraftPatch(parsed, draft, { useExistingPointKeys });
-    const mergedDraft = this.chatService.mergeDraft(
-      session.draft,
-      patch,
-      parsed.rtuCredentials.length > 0 ? parsed.rtuCredentials : undefined,
-    ) as OnboardingDraft;
-    const placement = { candidates: await this.inventory.listParentCandidates(session.organizationId) };
-    const templates = await this.templateCatalog.context(session.organizationId);
-    const phase = this.validateService.inferPhase(mergedDraft, locationTypeCodes, placement, templates.pointKeys);
-
-    const followUp = this.chatService.excelImportFollowUp(
-      mergedDraft,
-      {
-        locationName: parsed.location.name,
-        rtuCount: parsed.rtus.length,
-        assetCount: parsed.assets.length,
-      },
-      orgPointKeys.map((key) => key.code),
-      parsed.displayNameFixes,
-      templates.pointKeys,
-    );
-    const assistantText = followUp.assistantMessage;
-
-    const userMsg = this.chatService.createMessage("user", "[Uploaded Excel workbook]");
-    const assistantMsg = this.chatService.createMessage("assistant", assistantText);
-
-    const updated = await withTenant(this.tenantDb, session.organizationId, async (tx) => {
-      // Lock placement is gated by onboarding-chat-lock.integration.test.ts (real Postgres).
-      const locked = await lockSession(tx, sessionId);
-      assertSessionStillDraft(locked);
-      const messages = [...(locked.messages as OnboardingChatMessage[]), userMsg, assistantMsg];
-      const [row] = await tx
-        .update(onboardingSessions)
-        .set({
-          // F3.24b: as `chat` — keep the `_discovery` the worker wrote since the read.
-          draft: withDiscoveryOf(locked.draft, mergedDraft),
-          currentPhase: phase,
-          messages,
-          // F3.25 (plan Q3): as `patchDraft` — an upload is not checkpointed.
-          checkpoints: null,
-          updatedAt: sql`now()`,
-        })
-        // Defence in depth behind the lock's status check above.
-        .where(and(eq(onboardingSessions.id, sessionId), eq(onboardingSessions.status, "draft")))
-        .returning();
-      return row;
-    });
-    if (!updated) {
-      throw new ConflictException(SESSION_NO_LONGER_DRAFT);
-    }
-
-    const [orgFull] = await this.tenantDb
-      .select({ code: organizations.code, name: organizations.name })
-      .from(organizations)
-      .where(eq(organizations.id, session.organizationId))
-      .limit(1);
-
-    const validation = this.validateService.validate(mergedDraft, locationTypeCodes, templates, placement);
-
-    return {
-      assistantMessage: assistantText,
-      session: this.mapSession(updated, orgFull?.code ?? "", orgFull?.name ?? ""),
-      suggestedReplies: followUp.suggestedReplies,
-      validationErrors: validation.errors,
-      readyToCommit: validation.readyToCommit,
-      autoOpenPreview: true,
-      autoOpenReason: validation.errors.length > 0 ? "validation_errors" : "review",
-    };
+    return uploadExcelToSession(this.uploadDeps(), session, sessionId, buffer);
   }
 
   /** The active `bms.location_types` codes, which the validator takes (F4.162, plan D9). */
@@ -866,120 +786,31 @@ export class OnboardingService {
     return user;
   }
 
-  /**
-   * The chat `undo` (ADR 0094 decision 6): the newest checkpoint, or — with an
-   * empty ring — the two messages and nothing else. `F4.231`: the empty-ring
-   * write takes the same `FOR UPDATE` and the same re-checks as `chat`, and
-   * builds `messages` on the locked row. A ring that appeared in between came
-   * with a draft change, so the hash re-check answers 409 rather than a stale
-   * "nothing to undo".
-   */
-  private async undoLastStep(
-    session: typeof onboardingSessions.$inferSelect,
-    message: string,
-  ): Promise<OnboardingChatResponseDto> {
-    const newest = readCheckpoints(session.checkpoints).at(-1);
-    if (newest) {
-      return this.restoreTo(session, newest, message);
-    }
-    const expectedHash = draftHash(session.draft);
-    const updated = await withTenant(this.tenantDb, session.organizationId, async (tx) => {
-      // Lock placement is gated by onboarding-chat-lock.integration.test.ts (real Postgres).
-      const locked = await lockSession(tx, session.id);
-      assertTurnStillBound(locked, expectedHash);
-      const messages = [
-        ...(locked.messages as OnboardingChatMessage[]),
-        this.chatService.createMessage("user", message),
-        this.chatService.createMessage("assistant", NOTHING_TO_UNDO_REPLY),
-      ];
-      const [row] = await tx
-        .update(onboardingSessions)
-        .set({ messages, updatedAt: sql`now()` })
-        // Defence in depth behind the lock's status check above.
-        .where(and(eq(onboardingSessions.id, session.id), eq(onboardingSessions.status, "draft")))
-        .returning();
-      return row;
-    });
-    if (!updated) {
-      throw new ConflictException(SESSION_NO_LONGER_DRAFT);
-    }
+  /** The collaborators `onboarding-upload.ts` uses (`F4.405`); the constructor is unchanged. */
+  private uploadDeps(): OnboardingUploadDeps {
     return {
-      assistantMessage: NOTHING_TO_UNDO_REPLY,
-      session: await this.mapSessionWithOrg(updated),
-      suggestedReplies: ["View draft"],
-      validationErrors: [],
-      readyToCommit: false,
-      autoOpenPreview: false,
+      tenantDb: this.tenantDb,
+      excelService: this.excelService,
+      catalogService: this.catalogService,
+      chatService: this.chatService,
+      inventory: this.inventory,
+      templateCatalog: this.templateCatalog,
+      validateService: this.validateService,
+      activeLocationTypeCodes: () => this.activeLocationTypeCodes(),
+      mapSession: (row, code, name) => this.mapSession(row, code, name),
     };
   }
 
-  /**
-   * Restores `cp` wholesale (ADR 0094 decision 5): the proposal goes, the phase
-   * is re-derived, and the ring is cut to the entries before `cp` — a rollback
-   * records no checkpoint, so there is no redo (plan Q4). `userMessage` is the
-   * chat `undo`; the route adds no user message.
-   */
-  private async restoreTo(
-    session: typeof onboardingSessions.$inferSelect,
-    cp: Checkpoint,
-    userMessage?: string,
-  ): Promise<OnboardingChatResponseDto> {
-    const codes = await this.activeLocationTypeCodes();
-    const templateContext = await this.templateCatalog.context(session.organizationId);
-    const placement = { candidates: await this.inventory.listParentCandidates(session.organizationId) };
-    const deriveCredentialsSet = CredentialCryptoService.isConfigured();
-    const expectedHash = draftHash(session.draft);
-    // Review finding (F3.25): the hash check and the write are one locked
-    // step, as `commitProposed` does it. `chat` takes the same lock and the
-    // same check since `F4.227`; a turn or a commit that landed after
-    // `loadSession` read the row is seen here, and the restore is built from
-    // the row as it now stands.
-    const { updated, draft, reply } = await withTenant(this.tenantDb, session.organizationId, async (tx) => {
-      const locked = await lockSession(tx, session.id);
-      if (!locked || locked.status !== "draft") {
-        throw new ForbiddenException("Session is not editable");
-      }
-      assertSessionUnlocked(locked);
-      // F4.230: two over-deep drafts both hash to `null`, so the comparison
-      // below would pass. Reachable by the chat `undo` only: the route's
-      // `draftHash` is 64 hex, never `null`.
-      if (expectedHash === null) {
-        throw new ConflictException(DRAFT_TOO_DEEP_FOR_TURN);
-      }
-      const ring = readCheckpoints(locked.checkpoints);
-      const target = ring.find((entry) => entry.id === cp.id);
-      if (draftHash(locked.draft) !== expectedHash || !target) {
-        throw new ConflictException(DRAFT_CHANGED_SINCE_LOAD);
-      }
-      const restored = restoreSections(locked.draft as OnboardingDraft, target, { deriveCredentialsSet });
-      const answer = undoReply(target.label, restored.credentialsLost);
-      const messages = [
-        ...(locked.messages as OnboardingChatMessage[]),
-        ...(userMessage === undefined ? [] : [this.chatService.createMessage("user", userMessage)]),
-        this.chatService.createMessage("action", undidActionLine(target.label)),
-        this.chatService.createMessage("assistant", answer),
-      ];
-      const [row] = await tx
-        .update(onboardingSessions)
-        .set({
-          draft: restored.draft,
-          currentPhase: this.validateService.inferPhase(restored.draft, codes, placement, templateContext.pointKeys),
-          messages,
-          checkpoints: cutRingBefore(ring, target),
-          updatedAt: sql`now()`,
-        })
-        .where(eq(onboardingSessions.id, session.id))
-        .returning();
-      return { updated: row, draft: restored.draft, reply: answer };
-    });
-    const validation = this.validateService.validate(draft, codes, templateContext, placement);
+  /** The collaborators `onboarding-restore.ts` uses (`F4.405`). */
+  private restoreDeps(): OnboardingRestoreDeps {
     return {
-      assistantMessage: reply,
-      session: await this.mapSessionWithOrg(updated),
-      suggestedReplies: ["View draft"],
-      validationErrors: validation.errors,
-      readyToCommit: validation.readyToCommit,
-      autoOpenPreview: false,
+      tenantDb: this.tenantDb,
+      chatService: this.chatService,
+      inventory: this.inventory,
+      templateCatalog: this.templateCatalog,
+      validateService: this.validateService,
+      activeLocationTypeCodes: () => this.activeLocationTypeCodes(),
+      mapSessionWithOrg: (row) => this.mapSessionWithOrg(row),
     };
   }
 
