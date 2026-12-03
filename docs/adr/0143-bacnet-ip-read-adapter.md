@@ -558,10 +558,10 @@ simulator container that writes changing values. B. `bacserv` as is
 
 ## Amendment 1 — read set, host names, device identity (plan rulings, 2026-12-03)
 
-**Status:** Proposed 2026-12-03. The owner ruled plan questions P5, P7 and
-P8 of [the F1.3 plan](../plans/f1.3-bacnet-ip-read-adapter.md) on
-2026-12-03, asked one at a time; each changes or adds to a decision above.
-The owner's to accept before the adapter PR (plan PR 6).
+**Status:** Accepted 2026-12-03 (owner, in chat: "Approve the plan, accept Amendment 1, merge 1511 if CI is green";
+proposed the same day). The owner ruled plan questions P5, P7 and P8 of
+[the F1.3 plan](../plans/f1.3-bacnet-ip-read-adapter.md) on 2026-12-03,
+asked one at a time; each changes or adds to a decision above.
 
 **(a) The read set (P5).** Decision 4's "every point of every bound
 device" becomes: every point whose `sourceKey` is in the binding's
