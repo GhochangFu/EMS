@@ -6,6 +6,7 @@ import type { AdapterContext, AdapterLogger, RtuBinding } from "../adapter/types
 import {
   BACNET_DEFAULT_POLL_INTERVAL_MS,
   bacnetAdapterFactory,
+  bacnetSampleOf,
   createBacnetAdapter,
 } from "./bacnet.js";
 import type {
@@ -596,6 +597,18 @@ export async function assertTheFirstTimeoutEndsTheDevicesPoll(): Promise<void> {
     "analog-value:3",
   ]);
   await second.adapter.disconnect();
+}
+
+/** B18 — review SHOULD-FIX 7: a multi-state value is a state number, 1 or more; anything else is bad. */
+export function assertAMultiStateValueIsAPositiveInteger(): void {
+  const point = { sourceKey: "m", objectType: "multi-state-input", objectInstance: 1, scale: 10, offset: 10 } as const;
+  const of = (value: number) => bacnetSampleOf("D", point, { kind: "number", value }, CLEAR);
+  for (const value of [1, 4, 255]) {
+    expect(of(value), String(value)).toEqual({ deviceKey: "D", sourceKey: "m", value, good: true });
+  }
+  for (const value of [2.5, 0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(of(value), String(value)).toEqual({ deviceKey: "D", sourceKey: "m", value: 0, good: false });
+  }
 }
 
 /** B13 — the lifetime follows the measured interval; above 1,200 s nothing is subscribed. */

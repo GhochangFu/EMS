@@ -9,6 +9,7 @@ import {
   assertAllSilentRejectsEvenWithANotification,
   assertAnUnconfirmedIdentityMarksPointsBad,
   assertTheFirstTimeoutEndsTheDevicesPoll,
+  assertAMultiStateValueIsAPositiveInteger,
   assertAPropertyErrorOrATimeoutFailsOnlyItsPoint,
   assertARefusalChangesTheReadModeInThePoll,
   assertCovRefusalsAreJudgedByCode,
@@ -75,6 +76,9 @@ describe("bacnet adapter (F1.3, plan T6.4)", () => {
   });
   it("B17 the first timeout ends the device's poll (review: poll time bound)", async () => {
     await assertTheFirstTimeoutEndsTheDevicesPoll();
+  });
+  it("B18 a multi-state value is a positive integer (review)", () => {
+    assertAMultiStateValueIsAPositiveInteger();
   });
   it("B13 the lifetime follows the measured interval", async () => {
     await assertTheLifetimeFollowsTheMeasuredInterval();

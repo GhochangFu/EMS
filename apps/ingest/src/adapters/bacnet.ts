@@ -104,7 +104,25 @@ const bad = (deviceKey: string, points: readonly BacnetPoint[]): SourceSample[] 
 
 /** Whether a request's result came from the device: any reply at all, an error or a refusal included. */
 function answered(result: BacnetReadMultipleResult | BacnetReadResult | BacnetAckResult): boolean {
-  return result.kind !== "timeout" && result.kind !== "failed" && result.kind !== "closed";
+  switch (result.kind) {
+    case "values":
+    case "value":
+    case "ack":
+    case "error":
+    case "reject-or-abort":
+      return true;
+    case "timeout":
+    case "failed":
+    case "closed":
+      return false;
+    default:
+      return unreachable(result);
+  }
+}
+
+/** The `never` arm of an exhaustive switch: a new result kind fails the typecheck here. */
+function unreachable(value: never): never {
+  throw new Error(`unhandled BACnet result ${JSON.stringify(value)}`);
 }
 
 /**
@@ -136,9 +154,13 @@ function covOutcomeOf(result: BacnetAckResult): BacnetCovOutcome {
       return result.errorClass === NO_SPACE.errorClass && result.errorCode === NO_SPACE.errorCode ? "no-space" : "refused";
     case "reject-or-abort":
       return "refused";
-    default:
-      // A timeout, or anything else that is not an answer: tried again at the next poll.
+    case "timeout":
+    case "failed":
+    case "closed":
+      // Not an answer: tried again at the next poll.
       return "timeout";
+    default:
+      return unreachable(result);
   }
 }
 
@@ -167,6 +189,8 @@ export function bacnetSampleOf(
     if (raw !== 0 && raw !== 1) return notGood;
     value = raw;
   } else {
+    // A multi-state present value is a state number, 1 or more (review SHOULD-FIX 7).
+    if (!Number.isInteger(raw) || raw < 1) return notGood;
     value = raw;
   }
   return Number.isFinite(value) ? { deviceKey, sourceKey: point.sourceKey, value, good: true } : notGood;
