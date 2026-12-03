@@ -13,6 +13,7 @@ import { cardPrimaryMetricSchema, energyFeaturesSchema } from "./energy-features
 import { locationTypeCodeSchema } from "./location-types";
 import { assetRoleCodeSchema } from "./operations";
 import { pointMetadataFieldsSchema, pointMetadataShape } from "./point-metadata";
+import { rtuBacnetDtoSchema } from "./rtu-bacnet";
 import { rtuModbusDtoSchema } from "./rtu-modbus";
 import { pointSourceKindSchema } from "./telemetry-entry";
 
@@ -139,6 +140,11 @@ export const adminRtuDtoSchema = z.object({
    * registers were copied from; `null` when there is no connection row or it is not `modbus_tcp`.
    */
   modbus: rtuModbusDtoSchema.nullable(),
+  /**
+   * `F1.3` (ADR 0143 decisions 6, 15, plan T9.1) — the RTU's BACnet/IP connection and the profile its
+   * points were copied from; `null` when there is no connection row or it is not `bacnet`.
+   */
+  bacnet: rtuBacnetDtoSchema.nullable(),
   /**
    * `F1.2` (ADR 0141 decision 10) — the owning organization's default poll interval, so the bind
    * dialog can say what an empty interval inherits; `null` = the adapter default.

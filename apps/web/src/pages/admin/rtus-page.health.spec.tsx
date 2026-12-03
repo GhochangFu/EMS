@@ -58,6 +58,7 @@ function rtu(id: string, code: string, sourceType = "mqtt"): AdminRtuDto {
     payloadFormat: null,
     credentialsSet: null,
     modbus: null,
+    bacnet: null,
     organizationDefaultPollIntervalMs: null,
   } as AdminRtuDto;
 }

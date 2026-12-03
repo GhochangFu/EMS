@@ -53,6 +53,7 @@ function rtu(overrides: Partial<AdminRtuDto> = {}): AdminRtuDto {
     payloadFormat: null,
     credentialsSet: true,
     modbus: null,
+    bacnet: null,
     organizationDefaultPollIntervalMs: null,
     ...overrides,
   };

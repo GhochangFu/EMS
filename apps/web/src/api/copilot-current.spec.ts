@@ -110,6 +110,7 @@ const RTU_ROW = {
   payloadFormat: null,
   credentialsSet: null,
   modbus: null,
+  bacnet: null,
   organizationDefaultPollIntervalMs: null,
 };
 

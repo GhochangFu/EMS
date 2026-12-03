@@ -22,6 +22,7 @@ import { assertLocationActive } from "../locations/assert-location-active";
 import { MasterDataAuditService } from "../master-data-audit.service";
 import { emptyTopicAsNull } from "../rtu-topic";
 import { resolveTelemetrySource } from "../telemetry-source";
+import { connectionBacnetOf } from "./rtu-connection-bacnet";
 import { connectionModbusOf } from "./rtu-connection-modbus";
 import { assertStoredModbusEndpointServesOneOrganization } from "./rtu-modbus-endpoint";
 import { connectionPayloadFormatOf, connectionTlsOf } from "./rtu-connection-tls";
@@ -748,6 +749,7 @@ export class RtusAdminService {
       payloadFormat: connectionPayloadFormatOf(row.connectionProtocol, row.connectionConfig),
       credentialsSet: row.connectionHasCredential,
       modbus: connectionModbusOf(row.connectionProtocol, row.connectionConfig),
+      bacnet: connectionBacnetOf(row.connectionProtocol, row.connectionConfig),
       organizationDefaultPollIntervalMs: row.organizationDefaultPollIntervalMs,
     };
   }
