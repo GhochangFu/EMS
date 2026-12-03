@@ -551,8 +551,8 @@ export class OnboardingCommitService {
       // resolving per asset. The connection-config disjunct
       // (`resolveTelemetrySource`'s second `||` arm) is reachable here — the
       // config row lands a few lines down, in this same iteration and `tx` —
-      // and, since F1.2 plan PR 11, decisive: a Modbus TCP RTU bound to a
-      // profile may be committed with ingest on, and its source type is
+      // and, since F1.2 plan PR 11, decisive: a Modbus TCP or (F1.3) BACnet/IP RTU
+      // bound to a profile may be committed with ingest on, and its source type is
       // `catalog`, so its connection row is what hands its assets to the
       // ingest host. Every other non-`mqtt` RTU is still committed with ingest
       // off (`committedIngestEnabled`). See the helper's docblock

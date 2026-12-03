@@ -59,6 +59,7 @@ function deviceInstanceOf(rowNumber: number, protocol: DraftProtocol, cell: stri
   return instance;
 }
 
+/** One RTU row's poll-protocol cells, checked and refused by row and column; the row's config for Modbus TCP or BACnet/IP. */
 export function parsePollCells(row: PollRow): PollCells {
   const { rowNumber, protocol, host, port, cell } = row;
   const unitIdCell = cell("unit_id").trim();
