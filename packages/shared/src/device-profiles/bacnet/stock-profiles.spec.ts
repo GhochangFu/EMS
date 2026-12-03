@@ -48,6 +48,7 @@ export function assertTheDemoProfileCoversEveryBacservObject(): void {
   expect(demo, "the stock index lists the `bacserv-demo` profile").toBeDefined();
   expect(demo?.verified).toBe(false);
   expect(demo?.version).toBe(1);
+  // The expected list follows `BACNET_OBJECT_TYPES` and equals what bacserv exposes today (S5).
   expect(demo?.registers.map((point) => `${point.objectType}:${point.objectInstance}`).sort()).toEqual(
     [...BACNET_OBJECT_TYPES].map((type) => `${type}:1`).sort(),
   );

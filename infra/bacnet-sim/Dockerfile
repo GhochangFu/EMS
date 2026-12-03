@@ -38,7 +38,11 @@ FROM debian:bookworm-slim AS runtime
 
 COPY --from=build /src/bin/bacserv /src/bin/bacwpm /usr/local/bin/
 COPY drive-values.sh /usr/local/bin/drive-values.sh
-RUN chmod 0755 /usr/local/bin/drive-values.sh
+RUN chmod 0755 /usr/local/bin/drive-values.sh \
+ && useradd -r -u 10001 -s /usr/sbin/nologin bacnet
+
+# Non-root: UDP 47808 (bacserv) and 47809 (the write tool) are above 1024.
+USER 10001
 
 # No EXPOSE and no published port: the ingest host reaches UDP 47808 over the
 # internal `bacnet-sim` network alone (docker-proxy drops BACnet/IP UDP across

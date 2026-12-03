@@ -42,18 +42,36 @@ BIN="${BACNET_SIM_BIN_DIR:-/usr/local/bin}"
 START="${BACNET_SIM_START:-1}"
 STEPS="${BACNET_SIM_STEPS:-0}"
 
+# The integer settings are checked once, here, before anything starts.
+for setting in "$DEVICE" "$STEP" "$STEPS"; do
+  case "$setting" in
+    '' | *[!0-9]*)
+      echo "drive-values: BACNET_SIM_DEVICE, BACNET_SIM_STEP_S and BACNET_SIM_STEPS must be non-negative integers" >&2
+      exit 2
+      ;;
+  esac
+done
+case "$START" in
+  0 | 1) ;;
+  *)
+    echo "drive-values: BACNET_SIM_START must be 0 or 1" >&2
+    exit 2
+    ;;
+esac
+
 export BACNET_IFACE="${BACNET_IFACE:-eth0}"
 export BACNET_IP_PORT=47809
 export BACNET_IP_BROADCAST_PORT=47808
 export BACNET_APDU_TIMEOUT=1500
 
 SERVER_PID=""
+# Installed unconditionally; it kills the server only when this script started one.
+trap '[ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; exit 0' TERM INT
 if [ "$START" = "1" ]; then
   # The server keeps the default port 47808; it takes no BACNET_IP_PORT here.
   # Its stdout is one "WPM: Sending Ack!" line per write; errors stay on stderr.
   (unset BACNET_IP_PORT BACNET_IP_BROADCAST_PORT; exec "$BIN/bacserv" "$DEVICE" "BACnet-Sim" >/dev/null) &
   SERVER_PID=$!
-  trap 'kill "$SERVER_PID" 2>/dev/null; exit 0' TERM INT
   sleep 1
 fi
 
@@ -92,5 +110,8 @@ while :; do
   wait $!
 done
 
-[ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null
+if [ -n "$SERVER_PID" ]; then
+  kill "$SERVER_PID" 2>/dev/null
+  wait "$SERVER_PID" 2>/dev/null
+fi
 exit 0

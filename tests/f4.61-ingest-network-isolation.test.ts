@@ -47,7 +47,7 @@ const bacnetSimDir = join(repoRoot, "infra/bacnet-sim");
  * joined by `ingest` and the BACnet simulator alone, the simulator under the
  * `bacnet` profile with no port, no database URL and no env file. Its image is
  * a C build of a pinned `bacnet-stack` tag that CI never builds (plan M13,
- * ruling P10 (a)), so the Dockerfile's tag and SHA-256, and the absence of any
+ * ruling P10 (a)), so the Dockerfile's tag and commit hash, and the absence of any
  * write tool outside `infra/bacnet-sim/`, are held here statically.
  *
  * Helpers `withoutComments` and `serviceBlock` are copied from
@@ -425,11 +425,11 @@ describe("F1.3 — the BACnet simulator service (ADR 0143 decision 17, plan PR 1
     const text = dockerfile().replace(/^\s*#.*$/gm, "");
     expect(text).toMatch(/^ARG BACNET_STACK_TAG=bacnet-stack-1\.7\.0\s*$/m);
     expect(text).toMatch(/^ARG BACNET_STACK_COMMIT=03acade70f4586b4f9aacd77c13d63f6192a021c\s*$/m);
+    // Fetch, check and checkout are ONE `&&` chain (continuation lines), so a
+    // failed check stops the build; a `;` or a separate RUN would not.
     expect(text).toMatch(
-      /git fetch --depth 1 https:\/\/github\.com\/bacnet-stack\/bacnet-stack "refs\/tags\/\$\{BACNET_STACK_TAG\}"/,
+      /git fetch --depth 1 https:\/\/github\.com\/bacnet-stack\/bacnet-stack "refs\/tags\/\$\{BACNET_STACK_TAG\}" \\\n && test "\$\(git rev-parse 'FETCH_HEAD\^\{commit\}'\)" = "\$\{BACNET_STACK_COMMIT\}" \\\n && git checkout --detach "\$\{BACNET_STACK_COMMIT\}"/,
     );
-    expect(text).toMatch(/test "\$\(git rev-parse 'FETCH_HEAD\^\{commit\}'\)" = "\$\{BACNET_STACK_COMMIT\}"/);
-    expect(text).toMatch(/git checkout --detach "\$\{BACNET_STACK_COMMIT\}"/);
     expect(text).not.toMatch(/git clone|sha256sum|\.tar\.gz/);
   });
 
@@ -446,11 +446,26 @@ describe("F1.3 — the BACnet simulator service (ADR 0143 decision 17, plan PR 1
 
   it("the Dockerfile builds `bacserv` and the one write tool, and copies the driver beside them", () => {
     // B6 — decision 17: `bacserv` plus a value driver in one container.
-    const text = dockerfile();
+    // Comment lines are stripped, so a commented-out `make` cannot satisfy it.
+    const text = dockerfile().replace(/^\s*#.*$/gm, "");
     expect(text).toMatch(/\bmake\b[^\n]*\bserver\b/);
     expect(text).toMatch(/\bmake\b[^\n]*\bwritepropm\b/);
     expect(text).toMatch(/^COPY drive-values\.sh /m);
     expect(text).not.toMatch(/^EXPOSE\b/m);
+  });
+
+  it("the runtime stage runs as a non-root user", () => {
+    // B5c — security review: `bacserv` binds 47808 and the write tool 47809,
+    // both above 1024, so nothing needs root. The last `USER` of the runtime
+    // stage is a numeric, non-zero uid.
+    const stages = dockerfile()
+      .replace(/^\s*#.*$/gm, "")
+      .split(/^FROM /m)
+      .filter((stage) => stage.trim() !== "");
+    const users = [...stages[1].matchAll(/^USER\s+(\S+)\s*$/gm)].map((match) => match[1]);
+    expect(users.length).toBeGreaterThan(0);
+    expect(users[users.length - 1]).toMatch(/^(?!0$)[0-9]+$/);
+    expect(stages[1]).toMatch(/\buseradd\b[^\n]*-u 10001\b/);
   });
 
   it("no file outside `infra/bacnet-sim/` and `docs/` names a BACnet write tool", () => {
