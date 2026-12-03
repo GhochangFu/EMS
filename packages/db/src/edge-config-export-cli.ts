@@ -23,7 +23,8 @@ import {
  * `DATABASE_URL`; there the organization GUC set after the first lookup is what lets the RTU and
  * gateway reads see that organization's rows. The first lookup runs before the GUC is set and
  * cannot be hidden by it: `bms.organizations` carries no row-level policy (it is the tenant table
- * itself). Writes no credential: Modbus carries none (decision 11). `--out` writes the file `0600`
+ * itself). Writes no credential: Modbus carries none (decision 11), nor does BACnet/IP (`F1.3`, ADR
+ * 0143). `--out` writes the file `0600`
  * and refuses an existing file unless `--force`.
  */
 
@@ -107,8 +108,14 @@ async function main(): Promise<number> {
         `registers left out of ${omitted.code} (no active point maps them; a new mapping needs a new export): ${omitted.sourceKeys.join(", ")}\n`,
       );
     }
+    // `F1.3` (plan C20): the BACnet points no active point maps.
+    for (const omitted of result.omittedPoints) {
+      process.stderr.write(
+        `BACnet points left out of ${omitted.code} (no active point maps them; a new mapping needs a new export): ${omitted.sourceKeys.join(", ")}\n`,
+      );
+    }
     if (result.file === null) {
-      process.stderr.write(`nothing to export: gateway ${args.gateway} has no exportable Modbus TCP RTU\n`);
+      process.stderr.write(`nothing to export: gateway ${args.gateway} has no exportable Modbus TCP or BACnet/IP RTU\n`);
       return 1;
     }
     const text = `${JSON.stringify(result.file, null, 2)}\n`;

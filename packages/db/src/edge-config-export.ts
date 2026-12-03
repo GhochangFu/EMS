@@ -1,5 +1,11 @@
-import { MODBUS_DEFAULT_POLL_INTERVAL_MS, modbusConfigSchema, modbusDeviceSchema, pollIntervalMsSchema } from "@bms/shared";
+import { MODBUS_DEFAULT_POLL_INTERVAL_MS, modbusConfigSchema, modbusDeviceSchema } from "@bms/shared";
 import type { EdgeConfigFile, EdgeEndpointEntry, ModbusDevice } from "@bms/shared";
+
+import { bacnetEndpointEntries, planBacnetRtu, type BacnetPlanned } from "./edge-config-export-bacnet";
+import { endpointInterval, resolvedInterval } from "./edge-config-export-interval";
+
+/** `F1.3` (plan C20): the BACnet adapter's default, held equal to the adapter's by a `tests/` file. */
+export { EDGE_EXPORT_BACNET_DEFAULT_POLL_INTERVAL_MS } from "./edge-config-export-bacnet";
 
 /**
  * `F1.2` (ADR 0141 decision 17, Amendment 1 (d); plan T7.5, builder call C14) — an edge box's
@@ -20,6 +26,9 @@ import type { EdgeConfigFile, EdgeEndpointEntry, ModbusDevice } from "@bms/share
  *   unmapped on every batch. The ones left out are listed by `sourceKey`. **No `sourceKeys` key**
  *   is written (decision 17): the register list already names every key the device reads.
  * - Every RTU the file cannot carry is listed with its reason, never dropped silently.
+ * - **`F1.3`** (ADR 0143 decision 17, plan C20): a `bacnet` RTU is planned by
+ *   `edge-config-export-bacnet.ts` on the same rules, its points in place of registers. The Modbus
+ *   endpoints come first and are written byte for byte as before; the BACnet ones follow.
  */
 
 /**
@@ -50,12 +59,15 @@ export type EdgeExportInput = {
   readonly rtus: readonly EdgeExportRtu[];
 };
 
-/** The file (or `null`), every RTU left out with its reason, and every register left out by `sourceKey`. */
+/** The file (or `null`), every RTU left out with its reason, and every register or point left out by `sourceKey`. */
 export type EdgeExportResult = {
   /** `null` when nothing can be exported (the file needs at least one endpoint). */
   readonly file: EdgeConfigFile | null;
   readonly notExported: readonly { readonly code: string; readonly reason: string }[];
+  /** Modbus registers no active point maps. */
   readonly omittedRegisters: readonly { readonly code: string; readonly sourceKeys: readonly string[] }[];
+  /** `F1.3`: BACnet points no active point maps. */
+  readonly omittedPoints: readonly { readonly code: string; readonly sourceKeys: readonly string[] }[];
 };
 
 type Planned = {
@@ -69,31 +81,13 @@ function recordOf(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-/** The decision-10 value for one RTU: its own if in bounds, else the organization's, else `null`. */
-function resolvedInterval(stored: unknown, organizationDefault: number | null): number | null {
-  const own = pollIntervalMsSchema.safeParse(stored);
-  if (own.success) {
-    return own.data;
-  }
-  const org = pollIntervalMsSchema.safeParse(organizationDefault);
-  return org.success ? org.data : null;
-}
-
-/** P9 and Amendment 2 (c): the shortest set value, no longer than the default when an RTU uses it. */
-function endpointInterval(intervals: readonly (number | null)[]): number | null {
-  const set = intervals.filter((value): value is number => value !== null);
-  if (set.length === 0) {
-    return null;
-  }
-  const shortest = Math.min(...set);
-  return set.length < intervals.length ? Math.min(shortest, EDGE_EXPORT_MODBUS_DEFAULT_POLL_INTERVAL_MS) : shortest;
-}
-
 /** Builds a gateway's `EDGE_CONFIG_FILE` from its RTUs (the rules are in the module comment above). */
 export function buildEdgeConfigExport(input: EdgeExportInput): EdgeExportResult {
   const notExported: { code: string; reason: string }[] = [];
   const omittedRegisters: { code: string; sourceKeys: string[] }[] = [];
+  const omittedPoints: { code: string; sourceKeys: readonly string[] }[] = [];
   const endpoints = new Map<string, Planned>();
+  const bacnetEndpoints = new Map<string, BacnetPlanned>();
 
   for (const rtu of [...input.rtus].sort((a, b) => a.code.localeCompare(b.code))) {
     const refuse = (reason: string): void => {
@@ -103,8 +97,8 @@ export function buildEdgeConfigExport(input: EdgeExportInput): EdgeExportResult 
       refuse("no connection config");
       continue;
     }
-    if (rtu.protocol !== "modbus_tcp") {
-      refuse(`protocol ${rtu.protocol} is not exported (Modbus TCP only)`);
+    if (rtu.protocol !== "modbus_tcp" && rtu.protocol !== "bacnet") {
+      refuse(`protocol ${rtu.protocol} is not exported (Modbus TCP and BACnet/IP only)`);
       continue;
     }
     if (!rtu.active) {
@@ -120,6 +114,19 @@ export function buildEdgeConfigExport(input: EdgeExportInput): EdgeExportResult 
       continue;
     }
     const stored = recordOf(rtu.config) ?? {};
+    if (rtu.protocol === "bacnet") {
+      const outcome = planBacnetRtu(
+        { code: rtu.code, rtuCode: rtu.rtuCode, config: stored, mappedSourceKeys: rtu.mappedSourceKeys },
+        input.organizationDefaultPollIntervalMs,
+        bacnetEndpoints,
+      );
+      if ("reason" in outcome) {
+        refuse(outcome.reason);
+      } else if (outcome.omitted.length > 0) {
+        omittedPoints.push({ code: rtu.code, sourceKeys: outcome.omitted });
+      }
+      continue;
+    }
     const { device: storedDevice, pollIntervalMs: storedInterval, ...storedConnection } = stored;
     const connection = modbusConfigSchema.safeParse(storedConnection);
     if (!connection.success) {
@@ -156,7 +163,7 @@ export function buildEdgeConfigExport(input: EdgeExportInput): EdgeExportResult 
   const entries: EdgeEndpointEntry[] = [...endpoints.values()]
     .sort((a, b) => a.key.localeCompare(b.key))
     .map((planned) => {
-      const interval = endpointInterval(planned.intervals);
+      const interval = endpointInterval(planned.intervals, EDGE_EXPORT_MODBUS_DEFAULT_POLL_INTERVAL_MS);
       return {
         protocol: "modbus_tcp",
         config: interval === null ? planned.connection : { ...planned.connection, pollIntervalMs: interval },
@@ -165,8 +172,10 @@ export function buildEdgeConfigExport(input: EdgeExportInput): EdgeExportResult 
           .map(({ deviceKey, device }) => ({ deviceKey, device })),
       };
     });
+  // `F1.3`: the BACnet endpoints after every Modbus one, so a Modbus-only file is unchanged.
+  entries.push(...bacnetEndpointEntries(bacnetEndpoints));
 
-  return { file: entries.length === 0 ? null : { endpoints: entries }, notExported, omittedRegisters };
+  return { file: entries.length === 0 ? null : { endpoints: entries }, notExported, omittedRegisters, omittedPoints };
 }
 
 /** The parsed CLI arguments, or the usage line to print. */
