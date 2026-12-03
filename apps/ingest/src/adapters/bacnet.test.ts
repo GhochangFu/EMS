@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
 
 import { runAdapterContractTests } from "../adapter/adapter-contract.spec.js";
+import { lookupAdapter } from "../adapter/registry.js";
 import { bacnetAdapterFactory } from "./bacnet.js";
 import {
   assertADeviceInstanceMismatchMarksPointsBad,
@@ -23,6 +24,11 @@ import {
 
 /** Vitest entry point — assertions live in the sibling `.spec` (ADR 0014). */
 describe("bacnet adapter (F1.3, plan T6.4)", () => {
+  it("is the factory the registry serves for `bacnet` (plan T6.7)", () => {
+    if (lookupAdapter("bacnet") !== bacnetAdapterFactory) {
+      throw new Error("registry.bacnet does not resolve to bacnetAdapterFactory");
+    }
+  });
   it("satisfies the shared adapter contract, hybrid cases included", async () => {
     await runAdapterContractTests(bacnetAdapterFactory, bacnetContractFixtures());
   });
