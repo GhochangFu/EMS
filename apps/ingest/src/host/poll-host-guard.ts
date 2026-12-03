@@ -36,6 +36,8 @@ const NO_HOSTS: ModbusTcpHostAllowList = { names: new Set(), ipv4Cidrs: [] };
 /**
  * The refusal for an RTU of `protocol` whose parsed connection slice is
  * `config`, or `null` when the host may dial it (or the protocol has no list).
+ * Every protocol is named (review SHOULD-FIX 4): one added to
+ * `INGEST_PROTOCOLS` fails the typecheck here until it is placed on a side.
  */
 export function pollHostRefusal(protocol: IngestProtocol, config: unknown, lists: PollHostLists): PollHostRefusal | null {
   const host = (config as { host?: unknown } | null)?.host;
@@ -48,7 +50,18 @@ export function pollHostRefusal(protocol: IngestProtocol, config: unknown, lists
       return typeof host === "string" && bacnetHostAllowed(host, lists.bacnetHosts ?? NO_HOSTS)
         ? null
         : "bacnet-host-not-allowed";
-    default:
+    case "mqtt":
+    case "opc_ua":
+    case "snmp":
+    case "rest_poller":
+      // Not dialled by a host allow-list: MQTT is pushed to the broker; the
+      // others have no adapter yet, and the one that adds it decides.
       return null;
+    default:
+      return unlisted(protocol);
   }
+}
+
+function unlisted(protocol: never): never {
+  throw new Error(`no host rule for ingest protocol ${String(protocol)}`);
 }

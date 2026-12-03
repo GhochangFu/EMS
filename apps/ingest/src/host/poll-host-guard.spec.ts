@@ -32,6 +32,8 @@ export function assertNoListAllowsNothing(): void {
 
 /** G3 — a push protocol is never judged, and the reasons main.ts reports are the two the guard gives. */
 export function assertPushProtocolsAreNotJudged(): void {
-  expect(pollHostRefusal("mqtt", { host: "anywhere" }, {})).toBeNull();
+  for (const protocol of ["mqtt", "opc_ua", "snmp", "rest_poller"] as const) {
+    expect(pollHostRefusal(protocol, { host: "anywhere" }, {}), protocol).toBeNull();
+  }
   expect([...POLL_HOST_REFUSALS]).toEqual(["modbus-host-not-allowed", "bacnet-host-not-allowed"]);
 }
