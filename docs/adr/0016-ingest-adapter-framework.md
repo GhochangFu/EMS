@@ -1814,19 +1814,22 @@ Amendment 9, and the health endpoint's request shape.
 
 **Status:** Proposed 2026-12-03. The owner ruled
 [ADR 0143](./0143-bacnet-ip-read-adapter.md) Q3 "COV in v1, poll as the
-fallback" and Q3a "a new `hybrid` mode" on 2026-12-03, asked one at a time.
-This amendment changes the frozen interface, so it is the owner's to accept
-before any code that uses it. Lines marked *(drafter)* are drafter calls the
-plan may refine.
+fallback" and Q3a "a new `hybrid` mode" on 2026-12-03, asked one at a time,
+and R1 (every poll reads every point) after the review the same day. This
+amendment changes the frozen interface (`IngestAdapter`, which Amendment 10
+left unchanged), so it is the owner's to accept before any code that uses
+it. On acceptance this line becomes "Accepted <date> (owner, in chat: …)",
+as Amendment 10's did. Lines marked *(drafter)* are drafter calls the plan
+may refine.
 
 **Why.** §B3 made the mode an explicit discriminant — `"push"` with
 `subscribe(emit)`, or `"poll"` with `defaultPollIntervalMs` and `poll()` —
 and §5 rule 4 gives every timer to the host. BACnet COV (ADR 0143 decision
-4) needs both halves: notifications arrive by push, and subscriptions must
-be renewed and uncovered points read on a timer. A push adapter with its own
-renewal timer breaks rule 4; a poll adapter that drains buffered
-notifications delays every COV value to the next poll. OPC-UA subscriptions
-(`F1.4`) have the same shape.
+4) needs both halves: notifications arrive by push, and points must be read
+and subscriptions renewed on a timer. A push adapter with its own renewal
+timer breaks rule 4; a poll adapter that drains buffered notifications
+delays every COV value to the next poll. OPC-UA subscriptions (`F1.4`) have
+the same shape.
 
 **(a) The third mode.** `apps/ingest/src/adapter/types.ts` gains
 
@@ -1842,36 +1845,71 @@ export type HybridIngestAdapter<TConfig, TDevice> = IngestAdapterBase<TConfig, T
 and `IngestAdapter` becomes the union of three. Both halves are required, as
 §B3 required each half of its own mode, so a hybrid adapter cannot
 half-implement either. `AdapterMode` in `packages/shared/src/ingest.ts`
-widens to `"push" | "poll" | "hybrid"`.
+widens to `"push" | "poll" | "hybrid"`; it is used only inside
+`apps/ingest` and has no Zod enum in `contracts/`, so no API or web contract
+changes.
 
-**(b) What the host does with it.** The supervisor runs the push path and the
-poll path for one hybrid endpoint at once:
+**(b) What the host does with it.** The supervisor runs the push sink and
+the poll loop for one hybrid endpoint:
 
-- After `connect`, it calls `subscribe(emit)` once, exactly as for a push
-  adapter; emitted samples go through the same bounded queue.
+- After `connect`, it calls `subscribe(emit)` once, as for a push adapter;
+  emitted samples go through the same bounded queue and the same
+  superseded-instance check (`accept`). A hybrid adapter's `subscribe`
+  should only attach the sink and resolve at once *(drafter, as ADR 0143
+  does)*: the host awaits it with no timeout, and the poll loop starts only
+  after it resolves.
 - It then runs the poll loop of a poll adapter at the interval Amendment 10
   (a) resolves, with the same overlap guard; the poll's samples go through
-  the same queue. The poll is where the adapter renews subscriptions and
-  reads uncovered points; the host does not know which is which.
-- A rejected `poll()` follows Amendment 10 (c): counted, `degraded` after the
+  the same queue.
+- **Health and restart follow the poll rules, not the push ones.** A
+  rejected `poll()` follows Amendment 10 (c): counted, `degraded` after the
   threshold, and a restart through the backoff when `health()` reads
-  `disconnected`. A restart re-runs `connect` and `subscribe`.
-- Amendment 10 (a)'s interval resolution and reload reasons apply to a
-  hybrid endpoint as to a poll endpoint. `pollIntervalMs` in the connection
-  slice is removed before the adapter's schema sees it.
-- §5 rule 4 is unchanged: the adapter owns no timer. Its subscription
-  lifetimes are renewed only from inside `poll()`.
+  `disconnected`. The backoff attempt counter resets on the first good poll,
+  as for a poll endpoint, not on `connect` as for a push endpoint (a UDP
+  `connect` cannot fail, so a reset there would retry a dark endpoint every
+  second). `watchPushHealth` does not run for a hybrid endpoint. A restart
+  re-runs `connect` and `subscribe`.
+- **Every poll-only branch takes `hybrid` too.** Amendment 10 (a)'s interval
+  resolution, the removal of `pollIntervalMs` from the connection slice, the
+  reload reasons, and ADR 0141 Amendment 2 (a)'s one-organization-per-
+  endpoint guard apply to a hybrid endpoint as to a poll endpoint. The
+  `mode` branches become exhaustive (`switch` with `assertNever`), so a
+  fourth mode cannot fall silently into one of them. Measured on `main`
+  `df7d9cda`: `apps/ingest/src/host/supervisor.ts:518`, `:602`, `:609`,
+  `:612`; `apps/ingest/src/host/bindings.ts:778`, `:860`;
+  `apps/ingest/src/host/edge-config.ts:311`; the mode checks in
+  `apps/ingest/src/adapter/adapter-contract.spec.ts:135`, `:280`, `:361`.
+  Today a hybrid endpoint would keep `pollIntervalMs`, skip the
+  organization guard, and restart-loop (`runPollLoop` returns at once for
+  any mode but `"poll"`).
+- §5 rule 4 is unchanged: the adapter owns no timer. Everything periodic it
+  does (reads, subscription renewal) runs inside `poll()`.
 
-**(c) The conformance suite.** `runAdapterContractTests` gains hybrid cases:
-nothing is emitted before `subscribe()` resolves and nothing after
-`disconnect()`; `poll()` resolves an array and does not overlap itself; a
-sample emitted by push and a sample returned by poll for one point are both
-well-formed; a lost transport rejects `poll()` and `health()` reads
-`disconnected`. The registry's `satisfies` typing covers the new member.
+**(c) The conformance suite.** `runAdapterContractTests` gains hybrid
+cases: nothing delivered before `subscribe()` was called is emitted, and
+nothing after `disconnect()` (§5 rule 8, as the push cases check);
+`poll()` resolves an array of well-formed samples; a sample emitted by push
+and a sample returned by poll for one point are both well-formed; a lost
+transport rejects `poll()` and `health()` reads `disconnected`.
+`adapter-contract-meta.spec.ts` gains a hybrid fake, so the new cases are
+proven to fail a broken adapter. Host cases go in the supervisor specs: the
+host never runs two `poll()` calls of one hybrid endpoint at once; an emit
+from a superseded instance is refused; a hybrid endpoint resets its backoff
+on a good poll and not on `connect`. The registry's `satisfies` typing
+covers the new member.
 
-**(d) What this does not change.** The push and poll modes, the MQTT and
-Modbus adapters, the normaliser, the disk buffer, the uplink, the edge
-runtime (which builds the same supervisor), and the health endpoint's
-request shape. The health body reports a hybrid endpoint with
-`protocol=bacnet` and its poll counters *(drafter: plus a `subscribed=<n>`
-count if the adapter's `health().detail` carries it)*.
+**(d) What this does not change.** The push and poll modes and their
+behaviour, the MQTT and Modbus adapters, the normaliser, the disk buffer,
+the uplink, and the health endpoint's request shape. The edge runtime
+builds the same supervisor, so it gains hybrid support with no code of its
+own beyond `edge-config.ts:311`. The health body reports a hybrid endpoint
+like a poll endpoint, with its `pollFailures` counter; a subscription count
+would need a new `SupervisorHealth` field and is not added *(drafter)*.
+
+**(e) Text this amendment supersedes.** §B3's "BACnet/IP poll (COV is a
+later push variant)": BACnet is hybrid. §7's author checklist line
+"`subscribe` (push) **or** `defaultPollIntervalMs` + `poll` (poll). Never
+both halves" now reads: one mode's halves, all of them; a hybrid adapter
+implements both. The comment at `packages/shared/src/ingest.ts:114-121`
+changes with the type. §5 rule 8 applies to a hybrid adapter's `emit`
+unchanged.

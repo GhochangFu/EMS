@@ -3,9 +3,11 @@
 ## Status
 
 **Proposed — 2026-12-03. All questions ruled the same day** (owner, in
-chat, asked one at a time; see *Rulings*). Eleven went as recommended; Q3
-changed the draft (COV in v1), which brought ADR 0016 Amendment 11 (a
-`hybrid` adapter mode, Q3a). Acceptance of this record and of that
+chat, asked one at a time; see *Rulings*). Eleven of the twelve original
+questions went as recommended; Q3 changed the draft (COV in v1), which
+brought ADR 0016 Amendment 11 (a `hybrid` adapter mode, Q3a). The review of
+the drafted record raised two more questions, R1 and R2, ruled the same day
+as recommended. Acceptance of this record and of that
 amendment is still the owner's. Nothing is built until both are accepted and
 a step-3 plan is approved. Lines marked *(drafter)* are drafter calls the plan may refine.
 
@@ -102,6 +104,19 @@ README marks the handling of incoming COV notifications "Beta (untested,
 undocumented, breaking interface)". Segmentation code exists in its client;
 it was not tested against a segmenting device.
 
+Checked against the 3.3.2 package source at review (2026-12-03):
+`subscribeCov(receiver, objectId, subscribeId, cancel, issueConfirmedNotifications, lifetime)`
+(`dist/lib/client.d.ts:46`; `cancel=true` omits lifetime and confirmation,
+as the standard asks); notifications arrive as the `covNotifyUnconfirmed`
+and `covNotify` events with a `CovNotifyPayload` (`types.d.ts:448`), and a
+confirmed one is not acknowledged unless the application calls
+`simpleAckResponse`; `readProperty` and `readPropertyMultiple` return
+promises that reject with `BacnetError`, `BacnetAbort` (also used for a
+Reject) or `ERR_TIMEOUT`; segmented replies are reassembled. The README's
+beta footnote is on the *Handle* column. The client drops any service
+request whose sender is exactly `127.0.0.1:47808` (`client.js:262`), which
+matters only to a test that runs the simulator on the adapter's own host.
+
 ## Options considered — where the read runs
 
 The same three options as ADR 0141, and the network facts make the choice
@@ -125,7 +140,7 @@ question name it.
 
 ### Deployment and scope
 
-1. **Option C** (Q1). One `bacnet` poll adapter, registered in
+1. **Option C** (Q1). One `bacnet` hybrid adapter (decision 4), registered in
    `apps/ingest/src/adapter/registry.ts` and added to
    `INGEST_WIRED_PROTOCOLS` in the same commit. The edge is the field
    deployment; central polling only on a private network.
@@ -135,6 +150,12 @@ question name it.
    WritePropertyMultiple, any device-management service, or a priority-array
    write. A static test in `tests/` scans the adapter files for the write
    service names. Writing to a device is the command path (`F3.12`).
+   SubscribeCOV changes no value, but it does hold an entry in the device's
+   subscription table, which on many controllers is small. The adapter
+   therefore subscribes at most `covMaxSubscriptions` points per device
+   (device slice, default 32 *(drafter)*) and reads the rest by poll only;
+   a "no space" refusal is retried from inside `poll()` no sooner than one
+   `covLifetimeSeconds` later, and is not treated as "COV not supported".
 3. **Unicast only in v1** (Q4). A device is addressed by `host` (and `port`,
    default 47808) and its `deviceInstance`. The adapter sends no broadcast
    and does not register as a foreign device. Discovery is a later row.
@@ -142,25 +163,49 @@ question name it.
    (Q3a; [ADR 0016 Amendment 11](./0016-ingest-adapter-framework.md)). The
    adapter is `mode: "hybrid"` and implements both `subscribe(emit)` and
    `poll()`:
-   - On `subscribe`, it sends SubscribeCOV for every point of every bound
-     device, with a lifetime of `covLifetimeSeconds` (connection slice,
-     default 300, bounded 60–3,600) *(drafter)*, unconfirmed notifications
-     *(drafter: a lost notification is repaired by the next poll; confirmed
-     notifications would make the device retry against a host that may be
-     restarting)*. Each COV notification is emitted at once as samples,
-     with the same quality rule as decision 9.
-   - The host calls `poll()` at the resolved poll interval (ADR 0016
-     Amendment 10 (a)). Each `poll()` renews every subscription that ends
-     before the next poll is due (lifetime earlier than two intervals ahead
-     *(drafter)*), re-sends SubscribeCOV for any point whose subscription a
-     device refused or forgot, and reads with ReadPropertyMultiple every
-     point that has no live subscription. It returns those read samples.
+   - **Every `poll()` reads every point** (R1). The host calls `poll()` at
+     the resolved poll interval (ADR 0016 Amendment 10 (a)); each call reads
+     `present-value` and `status-flags` of every point of every bound device
+     with ReadPropertyMultiple (decision 8), subscribed or not, and returns
+     those samples. COV only delivers a change sooner, between polls. So a
+     lost notification is repaired by the next poll, a point that never
+     changes still yields one sample per interval (the host's stale and
+     `dark` checks see a live point), and every poll sends at least one
+     request per device, which decision 9 judges.
+   - **`subscribe(emit)` attaches the sink and sends nothing.** It resolves
+     at once. Every SubscribeCOV — the first, each renewal, and each retry —
+     is sent from inside `poll()`, after its reads, so the adapter owns no
+     timer (ADR 0016 §5 rule 4) and a dark device cannot hold up the
+     start of the poll loop.
+   - **Subscriptions ask for unconfirmed notifications** *(drafter:
+     confirmed notifications would make the device retry against a host
+     that may be restarting, and the library does not acknowledge them
+     itself)*. Each notification is emitted at once as samples, with the
+     same quality rule as decision 9. A notification for an object the
+     adapter did not subscribe, or from an address that is not a bound
+     device's, is dropped and counted.
+   - **Lifetime and renewal** *(drafter)*. The lifetime sent is
+     `max(covLifetimeSeconds, 3 × the resolved interval)`, capped at 3,600 s
+     (`covLifetimeSeconds`: connection slice, default 300, bounded 60–3,600).
+     A subscription is renewed by the first `poll()` that finds it ending
+     earlier than now + 2 × the interval. Above a 1,200 s interval the
+     adapter does not subscribe and the endpoint is poll-only. The adapter
+     learns the interval by measuring the time between its own `poll()`
+     calls, since the host removes `pollIntervalMs` from the slice (ADR 0016
+     Amendment 10 (a)); before the second poll it uses
+     `defaultPollIntervalMs`.
    - A point whose object does not support COV (the device answers
-     SubscribeCOV with an error) is polled at every interval and is not
-     subscribed again until the adapter restarts.
-   - When the endpoint is replaced or stopped, the adapter sends
+     SubscribeCOV with an error other than "no space") is not subscribed
+     again until the adapter restarts; it is still read by every poll.
+   - When the endpoint is replaced or stopped, `disconnect()` sends
      SubscribeCOV cancellations for its live subscriptions on a best-effort
-     basis; an uncancelled subscription expires at its lifetime.
+     basis: it sends them without the context signal (the host aborts that
+     signal before it calls `disconnect()`), in parallel, and waits at most
+     min(`timeoutMs`, 4,000 ms) in total, inside the host's 5,000 ms
+     disconnect bound (`supervisor.ts:87`); an uncancelled subscription expires
+     at its lifetime. A restart binds a new local socket (decision 5), so a
+     subscription left by the old instance notifies a port nobody holds
+     until it expires; the device bears that, not the host.
    - **The library's COV handling is beta** (its README). The thin
      transport file is the only place that touches it, and the conformance
      suite gains hybrid-mode cases (ADR 0016 Amendment 11). If the beta code
@@ -172,17 +217,26 @@ question name it.
 5. **One adapter instance per endpoint**, `endpointKey` =
    `bacnet://<host>:<port>`. The connection slice is
    `{ host, port = 47808, timeoutMs = 3000, retries = 1, covLifetimeSeconds = 300 }`
-   *(drafter: BACnet confirmed requests are slower than Modbus)*, plus the
-   host-read `pollIntervalMs` of ADR 0016 Amendment 10. The adapter binds one
-   UDP socket on an ephemeral local port *(drafter)*, so it never competes
-   with another BACnet stack for 47808 on the same host.
+   *(drafter: BACnet confirmed requests are slower than Modbus)*. The stored
+   row may also hold `pollIntervalMs` (ADR 0016 Amendment 10); the host
+   reads it and removes it before the adapter's schema sees the slice. The
+   adapter's `defaultPollIntervalMs` is 60,000 *(drafter)*.
+   **The local socket.** Each adapter instance binds its own UDP socket, so
+   it never competes with another BACnet stack, or another endpoint of the
+   same host, for 47808. `@bacnet-js/client` 3.3.2 cannot do that by itself:
+   it turns a local `port` of `0` into 47808 (`client.js:110`,
+   `transport.js:81`). The transport file therefore passes the library its
+   own `transport` (a `ClientOptions` member) bound to an ephemeral port
+   *(drafter; the plan's spike confirms it)*. Replies come back to that port,
+   since BACnet/IP answers the source address of the request.
 6. **One binding per device**, `deviceKey` = `rtus.rtu_code` as for every
    adapter. The device slice is
-   `{ deviceInstance: 0–4194302, profile?: { code, version }, points: BacnetPoint[] }`.
+   `{ deviceInstance: 0–4194302, covMaxSubscriptions = 32, profile?: { code, version }, points: BacnetPoint[] }`.
    Several devices behind one BACnet/IP address (an MS/TP router) are several
-   bindings on one endpoint, each with its own instance *(drafter: routed
-   MS/TP addressing by DNET/DADR is a later row if the library cannot
-   address by instance alone)*.
+   bindings on one endpoint, each with its own instance. The library can
+   address a routed device by network number and MAC (`BACNetAddress.net`
+   and `adr`, `types.d.ts:7-14`), but v1 does not configure them: routed
+   MS/TP addressing is a later row.
 7. **A point entry** (`packages/shared/src/ingest-bacnet.ts`, Zod):
 
    ```
@@ -205,7 +259,15 @@ question name it.
    ReadPropertyMultiple, asking `present-value` and `status-flags` of each
    object, in chunks of at most 20 objects per request *(drafter: keeps a
    reply under one APDU on small devices)*. A device that refuses
-   ReadPropertyMultiple is read one ReadProperty at a time.
+   ReadPropertyMultiple is read one ReadProperty at a time. The library
+   reports a BACnet Reject and an Abort as the same error
+   (`BacnetAbort - Reason:<n>`, `client.js:360-363`), and the two reason
+   tables overlap, so the rule is by number *(drafter)*: reason 9 (a
+   Reject's unrecognized-service, an Abort's out-of-resources) switches that
+   device to ReadProperty for the life of the instance; reasons 4 and 11
+   (segmentation not supported, APDU too long) halve the chunk, down to one
+   object, before that fallback. The plan's spike records which codes the
+   library really surfaces.
 9. **Quality.** A point whose `status-flags` has `fault` or `out-of-service`
    set, a property error, a timeout, or a non-finite value is emitted as
    `{ value: 0, good: false }`, as ADR 0141 Amendment 1 (b) does for Modbus.
@@ -214,7 +276,9 @@ question name it.
    when **every** device of the endpoint failed to answer in one whole poll
    (all timeouts, no reply of any kind), `poll()` rejects and `health()`
    reads `disconnected` until a later poll gets an answer; a failure of the
-   local UDP socket itself has the same effect *(drafter)*. The host then
+   local UDP socket itself has the same effect *(drafter)*. Every poll sends
+   at least one request per device (decision 4), so this test is never
+   vacuous, and a COV notification does not count as an answer for it. The host then
    restarts the adapter through its backoff (ADR 0016 Amendment 10 (c)). A
    poll where some devices answer is not a disconnection: the silent
    devices' points are `good: false`. No sample carries `at`;
@@ -225,7 +289,9 @@ question name it.
     cloud host reads no BACnet endpoint. Skip reason
     `bacnet-host-not-allowed`. The edge is not affected.
 11. **One organization per endpoint** (ADR 0141 Amendment 2 (a)) applies to
-    BACnet endpoints unchanged.
+    BACnet endpoints. The guard today runs for `mode === "poll"` only
+    (`apps/ingest/src/host/bindings.ts:860`); ADR 0016 Amendment 11 (b)
+    extends it, and every other poll-only branch, to `hybrid`.
 11a. **The catalog entry changes with the wiring.** In
     `packages/shared/src/protocol-catalog.ts` the `bacnet` entry loses "not
     wired yet: config only", gets `requiredFields: ["host"]`, a nested
@@ -253,9 +319,12 @@ question name it.
     `vendor`, `model` and `source` are `NOT NULL`
     (`0164_device_profiles_and_poll_interval.sql:71-73`). For a site-programmed
     BACnet controller, the operator fills `vendor` and `model` with the
-    controller's maker and model, and `source` with the document the object
-    map came from (the site's points list or the integrator's export, with
-    its date) *(drafter)*.
+    controller's maker and model, and `source` (today the strict
+    `{ document, revision, pages }` of `packages/shared/src/ingest-modbus.ts:292-294`)
+    with `document` = the site's points list or the integrator's export,
+    `revision` = its date, `pages` = the pages it covers *(drafter)*. The
+    `source` schema becomes shared across protocols; the point schema is
+    per protocol.
 13. **The editor shows BACnet points as table rows** with object type,
     instance, scale, offset and source key, in the same screen as Modbus
     profiles; the protocol is chosen when a profile is created and never
@@ -273,11 +342,33 @@ question name it.
 16. **No hardware in CI.** The ADR 0016 conformance suite with a fake
     transport. The library does the encoding, so our tests cover the mapping:
     the library's decoded result for a ReadPropertyMultiple reply, a
-    property error, a reject and a timeout each become the right samples.
+    property error, a reject or abort and a timeout each become the right
+    samples; a COV notification becomes samples at once; a subscription is
+    renewed by the poll that finds it inside two intervals of its end; a
+    point refused COV stays read by poll and is not re-subscribed; a "no
+    space" refusal is retried; the per-device subscription cap holds;
+    `disconnect()` cancels live subscriptions; a notification after
+    `disconnect()`, or for an unsubscribed object, is not emitted. A static
+    test in `tests/` holds that the adapter files call no `setInterval`,
+    no self-scheduling `setTimeout` and no write service (§5 rule 4,
+    decision 2), and that only the transport file imports the library.
     The decoded fixtures are captured once from the simulator *(drafter:
     ASHRAE 135 is not freely available, so its byte examples cannot be
     copied in)*.
-17. **A simulator for the local stack** (Q9): a `bacnet-sim` service under
+17. **A simulator for the local stack** (Q9, R2): `bacnet-stack`'s
+    `bacserv`, built from the pinned tag `bacnet-stack-1.7.0` (the repo's own
+    Dockerfile builds `1.0.0`, so we write our own), plus a small value
+    driver in the same container that writes changing present values to the
+    simulator's analog-value and binary-value objects every few seconds.
+    `bacserv` sends COV notifications, confirmed and unconfirmed, including
+    one at subscribe (`h_cov.c` `cov_send_request`), but its objects never
+    change by themselves (`Device_Timer` drives no analog or binary object),
+    so without the driver COV fires once and stays silent. The driver writes
+    with out-of-service left false, through the objects' write-enabled
+    present value, so its samples are not `good: false` under decision 9
+    *(the plan's spike confirms which objects accept that)*. The driver's
+    writes are the simulator's own; they never come from, and never pass
+    through, the adapter. The service is `bacnet-sim` under
     compose profile `bacnet`, on its own internal network `bacnet-sim`
     joined by `ingest` alone (the ADR 0016 Amendment 10 (b) pattern),
     publishing no port. Container-to-container UDP on one bridge network
@@ -292,8 +383,10 @@ question name it.
 
 ## Rulings (owner, 2026-12-03)
 
-Asked one at a time in chat. Eleven went as recommended; **Q3 changed the
-draft**, and its follow-up Q3a was asked because of it.
+Asked one at a time in chat. Eleven of the twelve original questions went
+as recommended; **Q3 changed the draft**, and its follow-up Q3a was asked
+because of it. R1 and R2 were asked after the review of this record (PR
+review, 2026-12-03); both went as recommended.
 
 | Q | Ruling | As recommended |
 |---|---|---|
@@ -306,10 +399,12 @@ draft**, and its follow-up Q3a was asked because of it.
 | Q6 | A — `present-value` and `status-flags` | yes |
 | Q7 | A — its own `BACNET_HOSTS`, empty = fail closed | yes |
 | Q8 | A — one demo profile for the simulator | yes |
-| Q9 | A — `bacnet-stack` `bacserv` in its own container; it must also send COV notifications, confirmed at plan time, else Q9 B | yes |
+| Q9 | A — `bacnet-stack` `bacserv` in its own container; it must also send COV notifications, confirmed at plan time, else Q9 B | yes, with a condition (met: see R2) |
 | Q10 | A — onboarding binds a BACnet profile | yes |
 | Q11 | A — the `onboarding.service.ts` split (`F4.405`) is PR 1 | yes |
 | Q12 | A — the row closes on a recorded read from a real device | yes |
+| R1 | A — every poll reads every point; COV only delivers changes sooner | yes |
+| R2 | A — `bacserv` `bacnet-stack-1.7.0` plus a value driver in the simulator container | yes |
 
 **Q1. Where does the read run?** A. Central only. B. Edge only. C. Both, edge
 as the field default, central only on a private network. **Recommend C** —
@@ -393,6 +488,23 @@ the `F1.3` plan. B. Leave it to whichever change needs the file first.
 device or controller. B. The simulator only. **Recommend A.** The device
 (or access to one on a site LAN) is the owner's to arrange. **Ruled A.**
 
+**R1. What does each poll read?** (asked after the review: with polls
+reading only unsubscribed points, a lost notification was never repaired, a
+steady point went stale under the host's checks, and a poll with every
+point subscribed sent nothing, so decision 9 could not judge it.) A. Every
+poll reads every point; COV only delivers changes sooner between polls.
+B. Covered points are read every Nth poll as a heartbeat. C. Keep polls to
+uncovered points, with extra rules for renewal-as-heartbeat and an empty
+poll. **Recommend A** — it fixes all three, at the read cost of a poll-only
+adapter. **Ruled A** (decision 4).
+
+**R2. Which simulator, given the Q9 condition?** (asked after the check of
+`bacnet-stack`: `bacserv` sends COV notifications, but its objects change
+only when written.) A. `bacserv` from tag `bacnet-stack-1.7.0` plus a value driver in the
+simulator container that writes changing values. B. `bacserv` as is
+(one notification per subscribe). C. Q9 B. **Recommend A.** **Ruled A**
+(decision 17).
+
 ## Dependencies
 
 - **`@bacnet-js/client`** (Q2 A), exact version pinned (3.3.2 at drafting;
@@ -410,7 +522,7 @@ device or controller. B. The simulator only. **Recommend A.** The device
   `docs/adr/*.md` file staged in the same commit as the manifest change. So
   the plan opens one small PR before the adapter PR that adds only the
   pinned dependency (applied with `pnpm add`/`pnpm pkg set`, the owner's
-  approval) and stages, in the same commit, this ADR's build-record entry
+  approval) and stages, in the same commit, a new *Build record* section of this ADR
   naming the version and the lockfile change.
 - **Schema:** one forward migration (next free number at build time) widens
   `device_profiles_protocol_check`. It goes through the `migration-reviewer`.
@@ -438,7 +550,7 @@ device or controller. B. The simulator only. **Recommend A.** The device
   - `docs/BACKLOG.md` — `F1.3` (~432) to 🟡, retitled; the A4 park text that
     names `F1.3` at ~114, ~220, ~1668 and ~1690, and `F1.14` (~451, "parked
     exactly as F1.3–F1.6"); new rows for discovery (Q4 B) and
-    routed MS/TP addressing if decision 6's drafter note holds.
+    routed MS/TP addressing (decision 6).
   - `docs/roadmap.md` — BACnet at ~253, ~276, ~289, ~913, and the §6
     crosswalk at ~5127.
   - ADR 0123 Q14 (`0123-edge-store-and-forward.md:444-446`) — a one-line
