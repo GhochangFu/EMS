@@ -3,6 +3,7 @@ import { describe, it } from "vitest";
 import {
   assertANotificationIsMatchedOnEveryField,
   assertARefusalIsFinalAndATimeoutIsNot,
+  assertAnExpiredSubscriptionIsNotLive,
   assertNoSpaceIsRetriedAfterOneLifetime,
   assertProcessIdsAreUniqueAcrossDevices,
   assertRenewalIsExactlyInsideTwoIntervals,
@@ -32,5 +33,8 @@ describe("F1.3 — the BACnet COV table (plan T6.2, ADR 0143 decision 4)", () =>
   });
   it("V7 accepts a notification only on sender, live id, object and device instance", () => {
     assertANotificationIsMatchedOnEveryField();
+  });
+  it("V8 an expired subscription matches nothing and is not cancelled (review)", () => {
+    assertAnExpiredSubscriptionIsNotLive();
   });
 });

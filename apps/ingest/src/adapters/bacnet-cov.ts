@@ -154,10 +154,19 @@ export class BacnetCovTable {
     }
   }
 
-  /** Every subscription the device has acknowledged and not yet lost: what `disconnect()` cancels. */
+  /**
+   * Whether `slot` holds a subscription the device still keeps: acknowledged
+   * and not yet at its end (review SHOULD-FIX 6). An expired one is gone at the
+   * device, so it neither matches a notification nor is cancelled.
+   */
+  private isLive(slot: Slot): boolean {
+    return slot.state.kind === "live" && slot.state.endsAt > this.now();
+  }
+
+  /** Every subscription the device has acknowledged and not yet lost or outlived: what `disconnect()` cancels. */
   live(): BacnetCovEntry[] {
     return [...this.byProcessId.values()]
-      .filter((slot) => slot.state.kind === "live")
+      .filter((slot) => this.isLive(slot))
       .map(({ deviceKey, point, processId }) => ({ deviceKey, point, processId }));
   }
 
@@ -167,7 +176,7 @@ export class BacnetCovTable {
       return { kind: "refused", reason: "wrong-sender" };
     }
     const slot = this.byProcessId.get(notice.processId);
-    if (slot === undefined || slot.state.kind !== "live") {
+    if (slot === undefined || !this.isLive(slot)) {
       return { kind: "refused", reason: "unknown-process-id" };
     }
     if (notice.objectType !== slot.point.objectType || notice.objectInstance !== slot.point.objectInstance) {

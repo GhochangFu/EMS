@@ -113,6 +113,27 @@ export function assertProcessIdsAreUniqueAcrossDevices(): void {
   expect(new Set(ids).size).toBe(6);
 }
 
+/**
+ * V8 — review SHOULD-FIX 6: a subscription is live only until its end. Once
+ * `endsAt` is not after now it matches no notification and gets no
+ * cancellation, and it is still due for renewal.
+ */
+export function assertAnExpiredSubscriptionIsNotLive(): void {
+  const c = clock(0);
+  const table = new BacnetCovTable([device("A", 1)], SENDER, c.now);
+  const [a0] = table.due("A", 60_000);
+  if (a0 === undefined) throw new Error("due expected");
+  table.record(a0.processId, "ok", 0, 300, 300);
+  const notice: BacnetCovNotice = { sender: SENDER, processId: a0.processId, objectType: "analog-value", objectInstance: 1, initiatingDeviceInstance: 1234 };
+  c.at = 299_999;
+  expect(table.match(notice).kind).toBe("accepted");
+  expect(table.live().map((e) => e.processId)).toEqual([a0.processId]);
+  c.at = 300_000;
+  expect(table.match(notice)).toEqual({ kind: "refused", reason: "unknown-process-id" });
+  expect(table.live()).toEqual([]);
+  expect(table.due("A", 60_000).map((e) => e.processId)).toEqual([a0.processId]);
+}
+
 /** V7 — a notification is accepted only from the sender, for a live id, its object and its device. */
 export function assertANotificationIsMatchedOnEveryField(): void {
   const table = new BacnetCovTable([device("A", 2), device("B", 1, 32, 77)], SENDER, () => 0);
