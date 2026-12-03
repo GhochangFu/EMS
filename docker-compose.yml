@@ -727,6 +727,11 @@ services:
       # `--profile modbus` (docs/local-setup.md). Not defaulted to `modbus-sim`
       # here: the allow-list stays empty unless the operator writes it.
       MODBUS_TCP_HOSTS: ${MODBUS_TCP_HOSTS:-}
+      # ADR 0143 decision 10 (`F1.3`): the BACnet hosts the cloud host may read.
+      # Empty (the default) = none, fail closed. To read the in-stack simulator
+      # set `BACNET_HOSTS=bacnet-sim` in `.env` and run with `--profile bacnet`
+      # (docs/local-setup.md). Not defaulted to `bacnet-sim` here.
+      BACNET_HOSTS: ${BACNET_HOSTS:-}
     # No `command:` — ADR 0016 §6 commit 4 pointed `pnpm start` at
     # `dist/main.js`, so the image's own `CMD` is the host. The override that
     # carried the 2026-08-06 cutover is gone with the entry point it replaced,
@@ -770,10 +775,15 @@ services:
     # `ingest` also joins `modbus-sim`, shared with the Modbus simulator alone,
     # so the host can poll it. The same loopback bind keeps the health listener
     # off it; the simulator reaches neither `postgres` nor `web`.
+    #
+    # `F1.3` plan PR 10 does the same once more (ADR 0143 decision 17, ADR 0016
+    # Amendment 10 (b) by cross-reference): `ingest` also joins `bacnet-sim`,
+    # shared with the BACnet simulator alone.
     networks:
       - ingest
       - edge-uplink
       - modbus-sim
+      - bacnet-sim
     depends_on:
       postgres:
         condition: service_healthy
@@ -802,6 +812,25 @@ services:
       MODBUS_SIM_STEP_MS: 1000
     networks:
       - modbus-sim
+
+  # `F1.3` (ADR 0143 decision 17, plan PR 10): a BACnet/IP demo device —
+  # `bacserv` from the pinned bacnet-stack tag plus a value driver in one
+  # container (`infra/bacnet-sim/`; the object table and how to bind it are in
+  # docs/local-setup.md). A C build that CI never runs (plan M13, ruling P10 (a));
+  # `docker compose build bacnet-sim` is local.
+  #
+  # Only under `--profile bacnet`; on the `bacnet-sim` network alone, shared with
+  # `ingest` and nothing else, so it reaches no database; no `ports:` (bind an
+  # RTU to host `bacnet-sim`, port 47808, from the ingest host); no
+  # `DATABASE_URL` and no `env_file:`.
+  # `tests/f4.61-ingest-network-isolation.test.ts` holds each of these.
+  bacnet-sim:
+    profiles: ["bacnet"]
+    build:
+      context: infra/bacnet-sim
+      dockerfile: Dockerfile
+    networks:
+      - bacnet-sim
 
   prometheus:
     profiles: ["observability"]
@@ -949,8 +978,14 @@ volumes:
 #
 # ADR 0016 Amendment 10 (b) (`F1.2`, ruling P5): `modbus-sim` is internal and
 # joined by `ingest` and the `modbus-sim` service only; `postgres` never.
+#
+# ADR 0143 decision 17 (`F1.3`, plan PR 10; ADR 0016 Amendment 10 (b) by
+# cross-reference): `bacnet-sim` is the same shape for the BACnet simulator —
+# internal, joined by `ingest` and the `bacnet-sim` service only; `postgres`
+# never.
 networks:
   ingest: {}
   edge-uplink: {}
   ml: { internal: true }
   modbus-sim: { internal: true }
+  bacnet-sim: { internal: true }

@@ -1782,6 +1782,9 @@ the cloud host must not join either, because `ingest` reaches `postgres`.
   `ingest` network.
 - Decisions 1 and 3 of Amendment 8 (the request shape of the health
   endpoint; no published port) are untouched.
+- *2026-12-03 (`F1.3`, plan PR 10):* a fourth network, `bacnet-sim`, with the
+  same shape, joins `ingest` and the BACnet simulator alone; the authority is
+  ADR 0143 decision 17 (plan ruling P11 (a)).
 
 **(c) A poll adapter that lost its connection is restarted (P10).**
 
