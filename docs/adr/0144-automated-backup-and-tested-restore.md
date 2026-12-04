@@ -3,9 +3,13 @@
 ## Status
 
 **Proposed — 2026-12-04.** Drafted for the owner's §10 gate. Questions Q1–Q10
-below are open; each carries a recommended answer first. Nothing is built
-until the ADR is accepted and a step-3 plan is approved. Lines marked
-*(drafter)* are drafter calls the plan may refine.
+were ruled the same day (owner, in chat, one at a time; see *Rulings*).
+Seven went as recommended; Q1 (Redis joins the copy), Q4 (the compose MinIO
+for now, AWS S3 later) and Q5 (keep the newest backup only, for now)
+changed the draft, and the *Decision* below already reads as ruled. The ADR
+still waits for the owner's acceptance. Nothing is built until the ADR is
+accepted and a step-3 plan is approved. Lines marked *(drafter)* are drafter
+calls the plan may refine.
 
 Backlog row `E8.2` (P1, 3–4, depends on `F3.3` ✅ and `F4.24` ✅). The
 `GATES` entry in `backlog-status.mjs` (owner ruling 2026-09-16, `F4.123`)
@@ -108,16 +112,25 @@ deployer option and is named in the runbook, not built.
    the PGDG apt repository, pinned to the major (Q2).
 3. **Streamed, never on disk.** `pg_dump` stdout → AES-256-GCM cipher → S3
    multipart upload (`@aws-sdk/client-s3` `CreateMultipartUpload` /
-   `UploadPart`, parts of 16 MiB). No temporary file; the host's free disk
-   does not limit the backup size.
+   `UploadPart`, parts of 16 MiB). No temporary file on the worker. (The
+   destination's own disk still limits the size; on the demo host that is
+   the same root disk, decision 7.)
 4. **A separate destination.** New env set `BACKUP_STORAGE_ENDPOINT`,
    `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`, `_FORCE_PATH_STYLE`,
    read by a second instance of the existing storage config parser. Unset
    means the queue is not registered and `/health` says
    `backup: unconfigured` — fail closed, never a silent skip. The bucket must
-   not be the asset-image bucket; the worker refuses a backup endpoint equal
-   to `OBJECT_STORAGE_ENDPOINT` unless `BACKUP_ALLOW_SAME_ENDPOINT=true`
-   (local development only) (Q4).
+   not be the asset-image bucket; the worker refuses `BACKUP_STORAGE_BUCKET`
+   equal to `OBJECT_STORAGE_BUCKET` on the same endpoint (Q4).
+   - **Now (Q4 ruling):** the demo host points `BACKUP_STORAGE_*` at the
+     compose MinIO, new bucket `bms-backups`. The owner chose this for disk
+     and cost reasons. **This copy is not off-host:** a lost disk or a lost
+     host loses the database and its backup together. It protects against a
+     bad migration, an operator error and a corrupted database, not against
+     a host loss. `/health` reports `backup.offHost: false` when the backup
+     endpoint equals `OBJECT_STORAGE_ENDPOINT`, so the state is visible.
+   - **Later (production):** an AWS S3 bucket with its own IAM user limited
+     to that bucket. It is a change of env values only; no code change.
 5. **Encryption — envelope (security Q1, Q3).** Each backup gets a random
    32-byte data key. The data key is wrapped (AES-256-GCM) under a subkey
    `HKDF-SHA256(credentialKey[current], salt = backup id, info = "bms-backup-v1")`.
@@ -132,10 +145,17 @@ deployer option and is named in the runbook, not built.
    names the manifests as a carrier. A manifest the walk cannot re-wrap is
    reported by id, and the rotation does not drop the old key while one
    remains.
-7. **Retention (Q5).** Grandfather-father-son: 7 daily, 4 weekly (Sunday),
-   12 monthly (first of the month). The job deletes expired objects after a
-   successful upload only, never before. An S3 lifecycle rule is the
-   deployer's second fence, named in the runbook.
+7. **Retention (Q5 ruling).** Three env counts, `BACKUP_RETAIN_DAILY`,
+   `BACKUP_RETAIN_WEEKLY` (Sunday) and `BACKUP_RETAIN_MONTHLY` (first of the
+   month). **The demo host sets 1 / 0 / 0: it keeps the newest verified
+   backup only**, because its MinIO shares the root disk (1.1 GB free). The
+   production default, with S3, is 7 / 4 / 12. The job deletes an older
+   backup only after the new one is uploaded **and verified** (decision 8),
+   never before, so for the length of one run two backups exist at once.
+   The plan's first task measures the real size of one encrypted dump on
+   the demo host (read-only `pg_dump | wc -c`, streamed); if two do not fit
+   in the free disk, the plan stops and the owner rules again. An S3
+   lifecycle rule is the deployer's second fence in production.
 8. **Verify after every backup (Q6).** In the same job, after the upload:
    read the object back as a stream, check the SHA-256 and the GCM tag, and
    pipe the plaintext into `pg_restore --list`. A backup is `verified` only
@@ -161,11 +181,33 @@ deployer option and is named in the runbook, not built.
     `bms_backup_failures_total`; one alert rule fires when the last success
     is older than 26 hours. A failed run writes one `audit_log` row. No admin
     page in v1.
-12. **Scope of the copy (Q1, Q10).** v1 copies the BMS Postgres database.
-    Asset images and report PDFs in MinIO are copied to the backup bucket by
-    the same job (`CopyObject` when the endpoints match, stream otherwise),
-    under `<prefix>/objects/`, changed objects only *(drafter)*. Keycloak is
-    Q10.
+12. **Scope of the copy (Q1 and Q10 rulings).** One backup run copies three
+    things, under one backup id:
+    - the BMS Postgres database (decisions 2–3);
+    - the MinIO objects (asset images, report PDFs), copied to the backup
+      bucket under `<prefix>/objects/` (`CopyObject` when the endpoints
+      match, a stream otherwise), changed objects only *(drafter)*;
+    - **Redis (Q1 ruling)** — see decision 13.
+
+    Keycloak (Q10 ruling): a **prerequisite row** moves Keycloak from H2 to
+    a `keycloak` database on the same Postgres server. When it lands, the
+    job dumps that database too, as a second encrypted object of the same
+    backup id. Until it lands, the backup does not hold users or the realm;
+    the runbook exports the realm (`kc.sh export`) before any Keycloak
+    upgrade, and a restore before that row re-imports the realm and
+    re-invites users.
+13. **Redis (Q1 ruling).** No new package: `apps/api` already declares
+    `redis` (^5.12.1) directly. The job walks the keyspace with `SCAN`, and writes
+    each key's `DUMP` bytes and `PTTL` as one record of a stream, encrypted
+    with the same data key as the dump (decision 5), as
+    `<id>.redis.enc`. The restore command replays them with `RESTORE` into
+    an **empty** Redis only. This copy is not a point-in-time snapshot
+    across keys: a queue that moves during the walk can come back with a job
+    in two states. That is acceptable because every processor is idempotent
+    on its own row (ADR 0063 decision 5), and the drill (decision 9) checks
+    one queue's job counts after a restore. `redis-cli --rdb` was not chosen:
+    it needs `redis-tools` in the image and the replication privilege
+    *(drafter)*.
 
 ## Questions for the owner (recommended answer first)
 
@@ -227,26 +269,49 @@ deployer option and is named in the runbook, not built.
 - B: copy the H2 volume (needs Keycloak stopped; not safe while running).
 - C: out of scope; the realm is re-imported and users are re-invited.
 
+## Rulings (owner, 2026-12-04)
+
+Asked in chat, one question at a time.
+
+| Q | Ruling | Effect on the draft |
+|---|---|---|
+| Q1 | **C — the database, the objects and Redis** | Decision 12 lists three parts; decision 13 added (Redis by `SCAN` / `DUMP` / `RESTORE`). |
+| Q2 | A — `postgresql-client-16` in the image | As drafted (decision 2). |
+| Q3 | A — daily at 02:30 IST | As drafted (decision 1). No PITR row is filed now. |
+| Q4 | **B now, A later** — owner: "Right now, Compose MinIO, but later on in an AWS S3 bucket", because of the demo host's free disk and the cost of S3; AWS S3 in production. | Decision 4: same-endpoint backups are allowed, `/health` shows `offHost: false`; the move to S3 is env only. |
+| Q5 | **Keep the newest verified backup only, for now** (asked again after Q4, with the 1.1 GB free disk stated) | Decision 7: retention counts are env; demo host 1 / 0 / 0, production default 7 / 4 / 12; the plan measures one dump's size first. |
+| Q6 | A — full verify | As drafted (decision 8). |
+| Q7 | A — CI drill and a quarterly manual full restore | As drafted (decision 9). |
+| Q8 | A — CLI only | As drafted (decision 10). |
+| Q9 | A — `/health`, metrics, alert, audit row | As drafted (decision 11). |
+| Q10 | A — Keycloak to Postgres first, as a prerequisite row | Decision 12: the row is filed with this ADR's PR; the backup adds the `keycloak` database when it lands. |
+
 ## Dependencies
 
-- **No new npm package.** `@aws-sdk/client-s3` is already in `apps/api`;
-  `node:crypto` gives AES-256-GCM and HKDF.
+- **No new npm package.** `@aws-sdk/client-s3` and `redis` are already in
+  `apps/api`; `node:crypto` gives AES-256-GCM and HKDF.
 - **One new OS package** in the runtime image: `postgresql-client-16` from
   the PGDG apt repository (Q2 A). The plan pins the repository key by
   fingerprint.
 
 ## Consequences
 
-- The product gets a daily, encrypted, off-host copy and a restore path that
-  CI proves on every run of the integration job.
-- The recovery point is up to 24 h until a PITR row lands (Q3 C).
+- The product gets a daily, encrypted copy and a restore path that CI proves
+  on every run of the integration job. In production (S3) the copy is
+  off-host.
+- **On the demo host the copy is on the same disk (Q4, Q5 rulings).** It
+  survives a bad migration, an operator error or a corrupted database. It
+  does **not** survive a lost disk or a lost host, and only one backup is
+  kept. Moving to S3 is an env change.
+- The recovery point is up to 24 h. PITR is not planned (Q3 A).
 - The ADR 0062 rotation command gains a fourth carrier (the manifests); a
   rotation now needs the backup bucket reachable.
 - A backup holds every organization's data in one object. Access to the
   bucket is access to all tenants (encrypted); the IAM policy, not RLS, is
   the boundary.
-- The demo host's 1.1 GB free disk is not touched by the backup (streamed),
-  but the quarterly manual restore needs a scratch host.
-- Follow-ups (rows filed at closure): Keycloak on Postgres (Q10 A), PITR
-  (Q3 C), the `chore(agents):` catch-up, and removal of the `E8.2` `GATES`
-  entry when this ADR is accepted.
+- The dump streams with no temporary file, but on the demo host the backup
+  bucket itself uses the root disk (1.1 GB free); the plan measures the size
+  before the first run. The quarterly manual restore needs a scratch host.
+- Follow-ups: the Keycloak-on-Postgres prerequisite row (Q10), filed with
+  this ADR's PR; the `chore(agents):` catch-up; removal of the `E8.2` `GATES`
+  entry when this ADR is accepted; a later env change to AWS S3 (Q4).
