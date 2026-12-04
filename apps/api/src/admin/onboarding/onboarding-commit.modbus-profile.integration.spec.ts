@@ -11,6 +11,7 @@ import type { BmsDb } from "@bms/db";
 import type { OnboardingCommitService } from "./onboarding-commit.service";
 import { modbusCommitConnection } from "./onboarding-commit-modbus";
 import { newestDeviceProfilesByCode } from "./onboarding-device-profiles";
+import { POLL_RTU_CODE_REQUIRED_MESSAGE } from "./onboarding-validate.service";
 
 /**
  * `F1.2` plan PR 11 (ADR 0141 Amendment 1 (f), decision 23; Amendment 2 (a)) — the onboarding
@@ -94,7 +95,10 @@ function draft(
       latitude: 0,
       longitude: 0,
     },
-    rtus: [{ code: `${code}-RTU`, displayName: `${code} RTU`, protocol: "modbus_tcp", config, ingestEnabled }],
+    // An RTU with ingest on carries its device key (the validator refuses it without one).
+    rtus: [
+      { code: `${code}-RTU`, displayName: `${code} RTU`, protocol: "modbus_tcp", config, ingestEnabled, ...(ingestEnabled ? { rtuCode: `${code}-RTU` } : {}) },
+    ],
     // The seeded catalog holds `kw`; declared with no unit or domain, the commit reuses that row.
     pointKeys: [{ code: "kw", name: "Active Power" }],
     assets: [{ rtuIndex: 0, code: `${code}-AS`, name: `${code} asset`, siteName: "F1.2 site", domain: ctx.domain }],
@@ -126,8 +130,8 @@ async function rejection(run: Promise<unknown>): Promise<unknown> {
 }
 
 async function storedRtu(ctx: OnboardingModbusFixtures, rtuId: string) {
-  const { rows } = await ctx.observer.query<{ ingest_enabled: boolean; protocol: string; config: Record<string, unknown> }>(
-    `SELECT r.ingest_enabled, c.protocol, c.config
+  const { rows } = await ctx.observer.query<{ ingest_enabled: boolean; rtu_code: string | null; protocol: string; config: Record<string, unknown> }>(
+    `SELECT r.ingest_enabled, r.rtu_code, c.protocol, c.config
        FROM bms.rtus r JOIN bms.rtu_connection_configs c ON c.rtu_id = r.id WHERE r.id = $1`,
     [rtuId],
   );
@@ -166,8 +170,12 @@ export async function assertAProfileIsCopiedIntoTheDeviceSlice(ctx: OnboardingMo
 /** OM2 — with a profile, the draft's ingest switch is kept, and the asset goes to the ingest host. */
 export async function assertABoundRtuKeepsIngestOn(ctx: OnboardingModbusFixtures): Promise<void> {
   const p = await profile(ctx, ctx.orgA, "om2");
-  const result = await commitDraft(ctx, draft(ctx, "om2", { host: host(ctx, "om2"), profileId: p.id, device: { unitId: 1 } }, true));
-  expect((await storedRtu(ctx, result.rtuIds[0]))?.ingest_enabled).toBe(true);
+  const d = draft(ctx, "om2", { host: host(ctx, "om2"), profileId: p.id, device: { unitId: 1 } }, true);
+  const result = await commitDraft(ctx, d);
+  const row = await storedRtu(ctx, result.rtuIds[0]);
+  expect(row?.ingest_enabled).toBe(true);
+  // 2026-12-04 stack defect: the device key ingest routes by is stored (ADR 0016 §3).
+  expect(row?.rtu_code).toBe(d.rtus![0].rtuCode);
   const { rows } = await ctx.observer.query<{ meta: Record<string, unknown> }>("SELECT meta FROM bms.assets WHERE id = $1", [
     result.assetIds[0],
   ]);
@@ -288,4 +296,20 @@ export async function assertTwoDraftRtusMayShareAnEndpoint(ctx: OnboardingModbus
   const result = await commitDraft(ctx, d);
   expect(result.rtuIds).toHaveLength(2);
   expect((await storedRtu(ctx, result.rtuIds[1]))?.config).toEqual({ host: host(ctx, "om9"), port: 502, device: { unitId: 2 } });
+}
+
+/**
+ * OM10 — the 2026-12-04 Docker-stack defect (owner ruling: refuse): a Modbus RTU with a profile and
+ * ingest on but no `rtuCode` committed with `rtu_code` NULL and was never read. The commit now
+ * answers 400 with the field error at `rtus.0.rtuCode`, and writes nothing.
+ */
+export async function assertIngestOnWithoutAnRtuCodeIsRefused(ctx: OnboardingModbusFixtures): Promise<void> {
+  const p = await profile(ctx, ctx.orgA, "om10");
+  const d = draft(ctx, "om10", { host: host(ctx, "om10"), profileId: p.id, device: { unitId: 1 } }, true);
+  delete d.rtus![0].rtuCode;
+  const err = await rejection(ctx.commit.commit(ctx.admin, await seed(ctx, d)));
+  expect(err).toBeInstanceOf(BadRequestException);
+  const body = (err as BadRequestException).getResponse() as { errors: { path: string; message: string }[] };
+  expect(body.errors).toContainEqual({ path: "rtus.0.rtuCode", message: POLL_RTU_CODE_REQUIRED_MESSAGE });
+  expect(await locationCommitted(ctx, d.location!.code)).toBe(false);
 }

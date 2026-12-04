@@ -11,6 +11,7 @@ import type { OnboardingDraft } from "@bms/shared";
 import { quoteCell, zipInflationProblem } from "../spreadsheet-guard";
 import { MAX_HEADER_COLUMNS, SHEET_ROWS_BOUND } from "../telemetry-import/telemetry-import-rows";
 import { MAX_IMPORT_FILE_BYTES } from "../telemetry-import/telemetry-import.schema";
+import { isDeviceProfileProtocol } from "./onboarding-device-profiles";
 import { cellLengthProblem, workbookSectionCountProblem } from "./onboarding-draft-caps";
 import { parsePollCells } from "./onboarding-excel-poll-cells";
 import type { OnboardingWorkbookCellSection } from "./onboarding-draft-caps";
@@ -782,8 +783,10 @@ export class OnboardingExcelService {
         },
         credentialsSet: false,
         ingestEnabled: protocol === "mqtt",
-        // F4.339 (ruling Q5): the sheet's `rtu_code` is the device key ingest routes by.
-        ...(protocol === "mqtt" ? { rtuCode } : {}),
+        // F4.339 (ruling Q5): the sheet's `rtu_code` is the device key ingest routes by. The
+        // 2026-12-04 stack defect: a Modbus TCP or BACnet/IP row carries it too, so switching
+        // ingest on later in the chat or the wizard commits an RTU ingest can route.
+        ...(protocol === "mqtt" || isDeviceProfileProtocol(protocol) ? { rtuCode } : {}),
       };
     });
     return { rtus, rtuCredentials, rtuProfileCodes };

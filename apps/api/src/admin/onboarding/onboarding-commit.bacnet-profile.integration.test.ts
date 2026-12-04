@@ -14,6 +14,7 @@ import { MasterDataAuditService } from "../master-data-audit.service";
 import {
   assertABacnetProfileIsCopiedIntoTheDeviceSlice,
   assertABoundBacnetRtuKeepsIngestOn,
+  assertBacnetIngestOnWithoutAnRtuCodeIsRefused,
   assertACodeResolvesForItsProtocol,
   assertAForeignOrModbusProfileIsNotFound,
   assertAnotherOrganizationsBacnetEndpointIs409,
@@ -155,6 +156,9 @@ describe.skipIf(!connectionString || !superuserConnectionString)(
     });
     it("OB7 resolves a code for its protocol", async () => {
       await assertACodeResolvesForItsProtocol(ctx);
+    });
+    it("OB8 refuses ingest on without an rtuCode, writing nothing (2026-12-04 stack defect)", async () => {
+      await assertBacnetIngestOnWithoutAnRtuCodeIsRefused(ctx);
     });
   },
 );
