@@ -121,18 +121,11 @@ const GATES = [
   // true and the entry is deleted rather than left to rot, per this list's own
   // rule — left in place, `held` would have shown a ruled row as waiting on a
   // decision.
-  {
-    ids: ["E8.2"],
-    kind: "adr",
-    reason:
-      "F4.123 ruled its Depends (F3.3, F4.24 — both done) on 2026-09-16, and the " +
-      "same ruling says the row does not start before its own ADR: a new worker " +
-      "job, a new S3 bucket and a restore drill are §10 scope, and the security " +
-      "review handed that ADR four key-handling questions the row carries.",
-    clientReason:
-      "Held for a decision on the backup design — schedule, destination and how backups are encrypted and restored.",
-    source: "BACKLOG.md E8.2 row (F4.123 ruling) · PR #459",
-  },
+  // E8.2's gate was here until 2026-12-04 (F4.123 ruling 2026-09-16: "the row
+  // does not start before its own ADR"). ADR 0144 answered it: Q1–Q10 ruled and
+  // accepted by the owner the same day (PR #1529). The citation stopped being
+  // true and the entry is deleted rather than left to rot, per this list's own
+  // rule.
   {
     ids: ["F4.15"],
     kind: "adr",
