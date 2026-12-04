@@ -582,7 +582,10 @@ export async function handleRuleBasedTurn(
       ingestEnabled: protocol === "mqtt",
       // F4.339 (ruling Q5): ingest routes by `rtuCode`, and an ingest-enabled MQTT
       // RTU without one cannot commit. The RTU's code is the device key by the
-      // convention discovery uses; the discovery offer can replace it.
+      // convention discovery uses; the discovery offer can replace it. A Modbus TCP or
+      // BACnet/IP RTU is added with ingest off and takes its device key only at `ingest on`
+      // (`ingestOnTurn`): `rtus_rtu_code_idx` is fleet-wide, so an `RTU-n` key held while
+      // ingest is off would refuse another organization's commit (2026-12-04 security review M1).
       ...(protocol === "mqtt" ? { rtuCode } : {}),
     };
     const written = await guidedWrite("add_rtu", rtuArgs, state, deps.tools);

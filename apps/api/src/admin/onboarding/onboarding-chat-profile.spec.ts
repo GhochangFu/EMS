@@ -239,3 +239,24 @@ export async function assertTheLookupFollowsTheTargetsProtocol(): Promise<void> 
     assert(!sentence.includes("a Modbus TCP RTU only"), `no Modbus-only wording: ${sentence}`);
   }
 }
+
+/**
+ * CP10 — the 2026-12-04 Docker-stack defect: `ingest on` for a Modbus or BACnet RTU with no
+ * `rtuCode` writes the RTU's code as the device key in the same patch (as `add_rtu` does for
+ * MQTT, ruling Q5), so the draft passes the validator and ingest can route the RTU. A device key
+ * the draft already holds is kept.
+ */
+export async function assertIngestOnWritesTheDeviceKey(): Promise<void> {
+  const modbus = { ...MODBUS, config: { ...MODBUS.config, profileId: PROFILE_ID } };
+  const bacnet = { ...BACNET, config: { ...BACNET.config, profileId: BACNET_PROFILE_ID } };
+  for (const [rtu, index] of [[modbus, 0], [bacnet, 1]] as const) {
+    const rtus = index === 0 ? [rtu, MQTT] : [MQTT, rtu];
+    const on = await turn(`ingest on for ${rtu.code}`, { location: PLACE, rtus } as OnboardingDraft);
+    const written = on.draftPatch.rtus?.[index];
+    assert(written?.ingestEnabled === true, `${rtu.protocol}: ingest on, got ${JSON.stringify(on.draftPatch)}`);
+    assert(written?.rtuCode === rtu.code, `${rtu.protocol}: the device key is the RTU code, got ${String(written?.rtuCode)}`);
+    const keyed = { ...rtu, rtuCode: "DEV-KEY-9" };
+    const kept = await turn(`ingest on for ${rtu.code}`, { location: PLACE, rtus: index === 0 ? [keyed, MQTT] : [MQTT, keyed] } as OnboardingDraft);
+    assert(kept.draftPatch.rtus?.[index]?.rtuCode === "DEV-KEY-9", `${rtu.protocol}: an existing device key is kept, got ${JSON.stringify(kept.draftPatch)}`);
+  }
+}

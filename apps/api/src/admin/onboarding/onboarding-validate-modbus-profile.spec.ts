@@ -8,7 +8,11 @@ import {
 import { UNRECOGNIZED_CONFIG_KEY_MESSAGE } from "./onboarding-config-issues";
 import { EMPTY_PLACEMENT } from "./onboarding-location-parent";
 import { EMPTY_TEMPLATE_CONTEXT } from "./onboarding-template-refs";
-import { ONBOARDING_PROFILE_POLL_ONLY_MESSAGE, OnboardingValidateService } from "./onboarding-validate.service";
+import {
+  ONBOARDING_PROFILE_POLL_ONLY_MESSAGE,
+  OnboardingValidateService,
+  POLL_RTU_CODE_REQUIRED_MESSAGE,
+} from "./onboarding-validate.service";
 
 /**
  * `F1.2` plan PR 11 (ADR 0141 Amendment 1 (f), decision 23) — the validator and a draft that names
@@ -129,5 +133,37 @@ export function assertABacnetProfileValidatesUnderItsOwnSchema(): void {
   );
   for (const errors of [ok, noInstance, both]) {
     assert(!errors.some((e) => e.message === ONBOARDING_PROFILE_POLL_ONLY_MESSAGE), "BACnet is not refused as a protocol");
+  }
+}
+
+/**
+ * VP7 — the 2026-12-04 Docker-stack defect (owner ruling: refuse, as ruling Q5 does for MQTT): a
+ * Modbus TCP or BACnet/IP RTU with ingest on and no `rtuCode` committed with `rtu_code` NULL, and
+ * ingest skipped it (`missing-rtu-code`) with nothing shown. Ingest routes by `rtus.rtu_code`
+ * (ADR 0016 §3), so the validator refuses it at `rtus.N.rtuCode`; with the code, or with ingest
+ * off, there is no such error.
+ */
+export function assertAPollRtuWithIngestOnNeedsAnRtuCode(): void {
+  const rtus: DraftRtu[] = [
+    modbusRtu({ host: "meter", profileId: PROFILE_ID, device: { unitId: 1 } }),
+    bacnetRtu({ host: "ahu.local", profileId: PROFILE_ID, device: { deviceInstance: 1234 } }),
+  ];
+  for (const rtu of rtus) {
+    for (const rtuCode of [undefined, "", "   "]) {
+      const errors = errorsOf({ ...rtu, ingestEnabled: true, rtuCode });
+      assert(
+        errors.some((e) => e.path === "rtus.0.rtuCode" && e.message === POLL_RTU_CODE_REQUIRED_MESSAGE),
+        `${rtu.protocol} rtuCode ${JSON.stringify(rtuCode)}: the refusal at rtus.0.rtuCode, got ${JSON.stringify(errors)}`,
+      );
+    }
+    const keyed = errorsOf({ ...rtu, ingestEnabled: true, rtuCode: "RTU-1" });
+    assert(keyed.length === 0, `${rtu.protocol} with an rtuCode: no rtus.0 error, got ${JSON.stringify(keyed)}`);
+    const off = errorsOf({ ...rtu, ingestEnabled: false });
+    assert(!off.some((e) => e.path === "rtus.0.rtuCode"), `${rtu.protocol} with ingest off needs no rtuCode`);
+    // Code review C2: without a profile the commit writes ingest off (`committedIngestEnabled`),
+    // so the draft's switch needs no device key.
+    const { profileId: _unbound, ...unbound } = rtu.config as Record<string, unknown>;
+    const noProfile = errorsOf({ ...rtu, config: unbound, ingestEnabled: true });
+    assert(!noProfile.some((e) => e.path === "rtus.0.rtuCode"), `${rtu.protocol} with no profile needs no rtuCode`);
   }
 }

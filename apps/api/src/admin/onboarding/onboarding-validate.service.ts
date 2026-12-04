@@ -73,6 +73,14 @@ export const MQTT_RTU_CODE_REQUIRED_MESSAGE =
   "An MQTT RTU with ingest on needs an rtuCode, the device key ingest routes by";
 
 /**
+ * The 2026-12-04 Docker-stack defect (owner ruling: refuse, as ruling Q5 does for MQTT): a Modbus
+ * TCP or BACnet/IP RTU with ingest on and no `rtuCode` committed with `rtu_code` NULL, and ingest
+ * skipped it (`missing-rtu-code`). The device key is `rtus.rtu_code` (ADR 0016 §3).
+ */
+export const POLL_RTU_CODE_REQUIRED_MESSAGE =
+  "A Modbus TCP or BACnet/IP RTU with ingest on needs an rtuCode, the device key ingest routes by";
+
+/**
  * Whether the draft still has to declare point keys: it declares none, does not
  * use the existing catalog, and holds a plain asset or no asset at all.
  *
@@ -306,6 +314,14 @@ export class OnboardingValidateService {
           if (rtu.ingestEnabled === true && (typeof rtu.rtuCode !== "string" || rtu.rtuCode.trim() === "")) {
             errors.push({ path: `rtus.${i}.rtuCode`, message: MQTT_RTU_CODE_REQUIRED_MESSAGE });
           }
+        }
+        // The 2026-12-04 stack defect: a Modbus TCP or BACnet/IP RTU is routed by `rtuCode` too
+        // (ADR 0016 §3), so ingest on with no device key is refused, as for MQTT above. Only with a
+        // profile named: without one the commit writes ingest off (`committedIngestEnabled`).
+        const noDeviceKey = typeof rtu.rtuCode !== "string" || rtu.rtuCode.trim() === "";
+        const profileNamed = typeof rtu.config?.profileId === "string";
+        if (isDeviceProfileProtocol(rtu.protocol) && rtu.ingestEnabled === true && profileNamed && noDeviceKey) {
+          errors.push({ path: `rtus.${i}.rtuCode`, message: POLL_RTU_CODE_REQUIRED_MESSAGE });
         }
         // F4.326 / ADR 0114 decision 5: a literal `tls: false` commits only for a
         // host on `MQTT_PLAINTEXT_HOSTS` — ingest would skip it otherwise. No host

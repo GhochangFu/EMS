@@ -132,7 +132,12 @@ export async function ingestOnTurn(
     return { ok: false, error: target.error };
   }
   const { index } = target;
-  const written = await guidedWrite("update_rtu", { index, patch: { ingestEnabled: true } }, state, tools);
+  // The 2026-12-04 stack defect: ingest routes by `rtuCode` (ADR 0016 §3) and the validator refuses
+  // ingest on without one, so an RTU with none takes its code as the device key, as `add_rtu` does.
+  const current = (draft.rtus ?? [])[index];
+  const keyed = typeof current?.rtuCode === "string" && current.rtuCode.trim() !== "";
+  const patch = keyed ? { ingestEnabled: true } : { ingestEnabled: true, rtuCode: current?.code };
+  const written = await guidedWrite("update_rtu", { index, patch }, state, tools);
   if (!written.ok) {
     return { ok: false, error: written.error };
   }

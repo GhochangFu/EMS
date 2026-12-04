@@ -782,7 +782,9 @@ export class OnboardingExcelService {
         },
         credentialsSet: false,
         ingestEnabled: protocol === "mqtt",
-        // F4.339 (ruling Q5): the sheet's `rtu_code` is the device key ingest routes by.
+        // F4.339 (ruling Q5): the sheet's `rtu_code` is the device key ingest routes by. A Modbus
+        // TCP or BACnet/IP row is committed with ingest off and holds no fleet-wide key; the chat's
+        // `ingest on` writes its code (= this cell) as the key (2026-12-04 security review M1).
         ...(protocol === "mqtt" ? { rtuCode } : {}),
       };
     });

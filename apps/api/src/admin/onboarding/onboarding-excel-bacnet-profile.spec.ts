@@ -71,6 +71,9 @@ export function assertABacnetRowCarriesItsInstanceAndProfileCode(): void {
   );
   assert(bacnetDraftConfigSchema.safeParse(rtu.config).success, "the row passes the BACnet draft schema");
   assert(rtu.ingestEnabled === false, "ingest is switched on in the chat or the wizard, never by the sheet");
+  // 2026-12-04 security review M1: with ingest off the row holds no fleet-wide device key; the
+  // chat's `ingest on` writes the row's code (CP10), and the validator refuses ingest on without one.
+  assert(rtu.rtuCode === undefined, `no device key while ingest is off, got ${String(rtu.rtuCode)}`);
   assert(JSON.stringify(parsed.rtuProfileCodes) === JSON.stringify([{ rtuIndex: 1, code: "ahu-demo" }]), `got ${JSON.stringify(parsed.rtuProfileCodes)}`);
   const plain = parse(pollRow({ port: "47809" }));
   assert(JSON.stringify(plain.rtus[1].config) === JSON.stringify({ host, port: 47809 }), `got ${JSON.stringify(plain.rtus[1].config)}`);

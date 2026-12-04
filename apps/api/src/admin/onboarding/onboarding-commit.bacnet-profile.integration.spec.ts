@@ -8,6 +8,7 @@ import { RTU_BACNET_PROFILE_NOT_FOUND_MESSAGE } from "../rtus/rtus-bacnet.servic
 
 import type { OnboardingModbusFixtures } from "./onboarding-commit.modbus-profile.integration.spec";
 import { newestDeviceProfilesByCode } from "./onboarding-device-profiles";
+import { POLL_RTU_CODE_REQUIRED_MESSAGE } from "./onboarding-validate.service";
 
 /**
  * `F1.3` plan T11.2 (ADR 0143 decisions 11 and 15) — the onboarding commit binds a BACnet device
@@ -63,7 +64,17 @@ function draft(ctx: OnboardingBacnetFixtures, name: string, config: Record<strin
   const code = `F13O-${ctx.stamp}-${name}`.toUpperCase();
   return {
     location: { code, slug: code.toLowerCase(), name: `F1.3 PR 11 ${name}`, type: "smoc_campus", latitude: 0, longitude: 0 },
-    rtus: [{ code: `${code}-RTU`, displayName: `${code} RTU`, protocol: "bacnet", config, ingestEnabled }],
+    // An RTU with ingest on carries its device key (the validator refuses it without one).
+    rtus: [
+      {
+        code: `${code}-RTU`,
+        displayName: `${code} RTU`,
+        protocol: "bacnet",
+        config,
+        ingestEnabled,
+        ...(ingestEnabled ? { rtuCode: `${code}-RTU` } : {}),
+      },
+    ],
     // The seeded catalog holds `kw`; declared with no unit or domain, the commit reuses that row.
     pointKeys: [{ code: "kw", name: "Active Power" }],
     assets: [{ rtuIndex: 0, code: `${code}-AS`, name: `${code} asset`, siteName: "F1.3 site", domain: ctx.domain }],
@@ -95,8 +106,8 @@ async function rejection(run: Promise<unknown>): Promise<unknown> {
 }
 
 async function storedRtu(ctx: OnboardingBacnetFixtures, rtuId: string) {
-  const { rows } = await ctx.observer.query<{ ingest_enabled: boolean; protocol: string; config: Record<string, unknown> }>(
-    `SELECT r.ingest_enabled, c.protocol, c.config
+  const { rows } = await ctx.observer.query<{ ingest_enabled: boolean; rtu_code: string | null; protocol: string; config: Record<string, unknown> }>(
+    `SELECT r.ingest_enabled, r.rtu_code, c.protocol, c.config
        FROM bms.rtus r JOIN bms.rtu_connection_configs c ON c.rtu_id = r.id WHERE r.id = $1`,
     [rtuId],
   );
@@ -148,8 +159,12 @@ export async function assertABacnetProfileIsCopiedIntoTheDeviceSlice(ctx: Onboar
 /** OB2 — with a profile, the draft's ingest switch is kept, and the asset goes to the ingest host. */
 export async function assertABoundBacnetRtuKeepsIngestOn(ctx: OnboardingBacnetFixtures): Promise<void> {
   const p = await profile(ctx, ctx.orgA, "ob2");
-  const result = await commitDraft(ctx, draft(ctx, "ob2", { host: host(ctx, "ob2"), profileId: p.id, device: { deviceInstance: 1 } }, true));
-  expect((await storedRtu(ctx, result.rtuIds[0]))?.ingest_enabled).toBe(true);
+  const d = draft(ctx, "ob2", { host: host(ctx, "ob2"), profileId: p.id, device: { deviceInstance: 1 } }, true);
+  const result = await commitDraft(ctx, d);
+  const row = await storedRtu(ctx, result.rtuIds[0]);
+  expect(row?.ingest_enabled).toBe(true);
+  // 2026-12-04 stack defect: the device key ingest routes by is stored (ADR 0016 §3).
+  expect(row?.rtu_code).toBe(d.rtus![0].rtuCode);
   const { rows } = await ctx.observer.query<{ meta: Record<string, unknown> }>("SELECT meta FROM bms.assets WHERE id = $1", [
     result.assetIds[0],
   ]);
@@ -249,4 +264,20 @@ export async function assertACodeResolvesForItsProtocol(ctx: OnboardingBacnetFix
   expect([...forBacnet.entries()]).toEqual([[bacnet.code, { id: bacnet.id, code: bacnet.code, version: 1 }]]);
   const forModbus = await newestDeviceProfilesByCode(ctx.tenantDb, ctx.orgA, "modbus_tcp", [modbus.code]);
   expect([...forModbus.entries()]).toEqual([[modbus.code, { id: modbus.id, code: modbus.code, version: 4 }]]);
+}
+
+/**
+ * OB8 — the 2026-12-04 Docker-stack defect (owner ruling: refuse): a BACnet RTU with a profile and
+ * ingest on but no `rtuCode` committed with `rtu_code` NULL and was never read. The commit now
+ * answers 400 with the field error at `rtus.0.rtuCode`, and writes nothing.
+ */
+export async function assertBacnetIngestOnWithoutAnRtuCodeIsRefused(ctx: OnboardingBacnetFixtures): Promise<void> {
+  const p = await profile(ctx, ctx.orgA, "ob9");
+  const d = draft(ctx, "ob8", { host: host(ctx, "ob8"), profileId: p.id, device: { deviceInstance: 1 } }, true);
+  delete d.rtus![0].rtuCode;
+  const err = await rejection(ctx.commit.commit(ctx.admin, await seed(ctx, d)));
+  expect(err).toBeInstanceOf(BadRequestException);
+  const body = (err as BadRequestException).getResponse() as { errors: { path: string; message: string }[] };
+  expect(body.errors).toContainEqual({ path: "rtus.0.rtuCode", message: POLL_RTU_CODE_REQUIRED_MESSAGE });
+  expect(await locationCommitted(ctx, d.location!.code)).toBe(false);
 }

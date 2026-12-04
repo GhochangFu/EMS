@@ -345,11 +345,13 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "A config that fails the protocol's schema is refused with the field path. " +
     "For MQTT, `config.payloadFormat` is a payload format code; omit it for the default ThinkIoT envelope. " +
     "An MQTT config takes only host, port, tls, topic and payloadFormat: the broker host is `config.host`; " +
-    "the device key ingest routes by is the RTU's `rtuCode` (not a config key), and `ingestEnabled: true` needs it.",
+    "the device key ingest routes by is the RTU's `rtuCode` (not a config key), and `ingestEnabled: true` needs it, " +
+    "for a modbus_tcp or bacnet RTU too.",
   update_rtu:
     "Changes fields of the RTU at `index`. Never put a credential in `config`. " +
     "A config that fails the protocol's schema is refused with the field path. " +
-    "`config` merges one level deep; a key set to null is removed (repair a wrong key such as brokerHost with { brokerHost: null, host: \"…\" }).",
+    "`config` merges one level deep; a key set to null is removed (repair a wrong key such as brokerHost with { brokerHost: null, host: \"…\" }). " +
+    "Setting `ingestEnabled: true` needs the RTU's `rtuCode` (the device key) for mqtt, and for a modbus_tcp or bacnet RTU naming a profile.",
   remove_rtu: "Removes the RTU at `index`.",
   add_point_key:
     "Declares a point key in this draft. Refused when the catalog already holds the code with a different unit or domain; " +

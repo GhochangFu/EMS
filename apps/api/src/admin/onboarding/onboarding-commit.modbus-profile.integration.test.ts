@@ -13,6 +13,7 @@ import { VocabulariesService } from "../../vocabularies/vocabularies.service";
 import { MasterDataAuditService } from "../master-data-audit.service";
 import {
   assertABoundRtuKeepsIngestOn,
+  assertIngestOnWithoutAnRtuCodeIsRefused,
   assertACodeResolvesToTheOrganizationsNewestVersion,
   assertAnotherOrganizationsEndpointIs409,
   assertAnotherOrganizationsProfileIsNotFound,
@@ -163,6 +164,9 @@ describe.skipIf(!connectionString || !superuserConnectionString)(
     });
     it("OM6 audits the profile by code and version, never a register", async () => {
       await assertTheAuditNamesTheProfileAndNoRegister(ctx);
+    });
+    it("OM10 refuses ingest on without an rtuCode, writing nothing (2026-12-04 stack defect)", async () => {
+      await assertIngestOnWithoutAnRtuCodeIsRefused(ctx);
     });
   },
 );
