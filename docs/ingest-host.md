@@ -57,6 +57,7 @@ still the only working credential path (ADR 0016 Amendment 3).
 | `MQTT_HOST` / `MQTT_PORT` / `MQTT_USERNAME` / `MQTT_PASSWORD` | pilot-era | MQTT **only**, resolved by the host through `src/rtu-config.js`. No new adapter gets an environment fallback. |
 | `MQTT_TLS_REJECT_UNAUTHORIZED` | on | Only the exact string `false` disables TLS verification, as in the ADR 0007 pilot. Not applied to a plain-MQTT endpoint, which has no TLS to verify. |
 | `MODBUS_TCP_HOSTS` | empty | ADR 0141 decision 22 (`F1.2`). The Modbus hosts the **cloud** host may dial. Empty or unset means it dials none (fail closed). The edge ignores it. Entry formats and the skip reason are in *Modbus TCP* below. |
+| `BACNET_HOSTS` | empty | ADR 0143 decision 10 (`F1.3`). The BACnet hosts the **cloud** host may dial, in the same entry format as `MODBUS_TCP_HOSTS`. Empty or unset means it dials none (fail closed). The edge ignores it. Details and the skip reason are in *BACnet/IP* below. |
 | `MQTT_PLAINTEXT_HOSTS` | empty | ADR 0114 (`F4.326`). Comma-separated broker host names an MQTT RTU may reach **without TLS**. Plain needs both the literal `tls: false` in the RTU's stored config and its resolved host (stored, or the `MQTT_HOST` fallback) on this list — see *Plain MQTT* below. Trimmed, lower-cased, exact match; no wildcard, port, IPv6 or range. A bad entry refuses start-up with `MQTT_PLAINTEXT_HOSTS entry <n> is not a host name` — the position, never the text. Set the same value on `api` and `worker`. |
 | `CREDENTIAL_ENCRYPTION_KEY` | — | ADR 0012. Without it, encrypted per-RTU credentials are simply not read. |
 | `INGEST_BUFFER_DIR` | `/var/lib/bms-ingest` | Where a batch the database refused lands (`F1.10`, ADR 0016 Amendment 4 ruling 4). Blank or unset takes the default; compose mounts a named volume at that path. **Must be absolute** — a relative value would resolve against the container working directory, putting the buffer on the writable layer with the volume unused, which nothing downstream can detect. A directory that cannot be created, that fails a write-and-unlink probe, or whose listing fails refuses host start-up with the path in the error — there is no "no buffer" mode. |
@@ -1195,4 +1196,232 @@ once per RTU per process, and never dialled:
   caller that another organization polls that address.
 - **Several RTUs on one gateway:** the connection settings are the first bound
   RTU's, and the shortest interval wins (above).
+
+## BACnet/IP (ADR 0143, `F1.3`)
+
+The first **hybrid** adapter. One file, `src/adapters/bacnet.ts`, runs under
+`main.ts` and `edge-main.ts` unchanged. **A field site is read by the edge
+([`edge-gateway.md`](./edge-gateway.md)); reading from the cloud host is for a
+host that shares a private network with the controllers** (on-prem, a lab, the
+local compose stack). BACnet/IP has no authentication, so a controller's UDP
+port 47808 must never be forwarded to the internet for the cloud host to reach.
+How to write the point list is in [`bacnet-device-profiles.md`](./bacnet-device-profiles.md).
+The local simulator is in [`local-setup.md`](./local-setup.md) (*The BACnet
+simulator*).
+
+### The hybrid mode (ADR 0016 Amendment 11)
+
+The adapter is `mode: "hybrid"`: it implements both `subscribe(emit)` and
+`poll()` (`apps/ingest/src/adapter/types.ts`, `HybridIngestAdapter`). The host
+(`host/supervisor.ts`) does this for one hybrid endpoint:
+
+- After `connect`, it calls `subscribe(emit)` once. The adapter only stores the
+  sink and resolves; it sends nothing.
+- It then runs the **poll loop** at the resolved interval (*The poll interval*
+  above; the adapter default is **60,000 ms**, `BACNET_DEFAULT_POLL_INTERVAL_MS`).
+  Two `poll()` calls of one endpoint never overlap. Samples from `emit` (COV) and
+  from `poll()` go through the same queue and the same superseded-instance check.
+- **Health and restart follow the poll rules.** A rejected `poll()` is counted
+  (`pollFailures`), the endpoint reads `degraded` after the threshold, and a
+  `disconnected` adapter is restarted through the §5 backoff. The backoff resets
+  on the first good **poll**, not on `connect`, because a UDP `connect` cannot
+  fail. A restart runs `connect` and `subscribe` again. No push-health watch runs.
+- The adapter owns no timer (ADR 0016 §5 rule 4): reads and subscription
+  renewals all run inside `poll()`. The one exception is the one-shot deadline
+  in `disconnect()`, below.
+- `pollIntervalMs` and the one-organization-per-endpoint guard apply as for Modbus
+  (`isHostPaced`, `apps/ingest/src/adapter/mode.ts`).
+
+### The adapter
+
+- **Read only.** It sends ReadProperty, ReadPropertyMultiple and SubscribeCOV
+  (with its cancellation), and nothing else. `tests/f1.3-bacnet-read-only.test.ts`
+  holds that: only `src/adapters/bacnet-transport.ts` (and the loopback test
+  device) imports `@bacnet-js/client`, the transport may call only
+  `readProperty`, `readPropertyMultiple`, `subscribeCov`, `on` and `close` on it,
+  and no write or device-management service name appears in the adapter files.
+- **One endpoint per `host:port`** (`bacnet://<host>:<port>`, default port 47808);
+  each RTU is one binding, one **device instance**. The point list is the full
+  list copied from a profile at bind time; the host never reads a profile.
+  Unicast only: no Who-Is, no broadcast, no foreign-device registration.
+- **Its own UDP socket.** The transport binds a `udp4` socket to **port 0**
+  (an ephemeral port) and hands it to the library as `ClientOptions.transport`,
+  so the adapter never competes for 47808 with another BACnet stack on the host.
+  The library cannot do this itself (it turns port 0 into 47808).
+- **Host names.** `connect()` resolves a name once, IPv4 only
+  (`dns.lookup`, family 4); the address is the receiver of every request and the
+  expected sender of every notification. A failed lookup rejects `connect()`,
+  so the backoff applies. A name whose address changes is picked up at the next
+  restart. **An IPv6 literal is refused** (`bacnetHostSchema`).
+- **The peer filter.** The library matches a reply to a request by invoke id
+  alone, from any sender. The transport therefore drops every datagram whose
+  sender is not exactly the configured device's address and port, before the
+  library sees it, so another host on the network cannot answer for the device.
+- **Connection settings:** `host`, `port` (default 47808), `timeoutMs` (one
+  request's deadline, default 3,000, 100–30,000), `retries` (default 1, 0–3; a
+  request that **times out** is sent again, no other failure is) and
+  `covLifetimeSeconds` (default 300, 60–3,600). The stored shape is
+  `config = { host, port, timeoutMs?, retries?, covLifetimeSeconds?,
+  pollIntervalMs?, device: { deviceInstance, covMaxSubscriptions?, profile?,
+  points } }` (`packages/shared/src/ingest-bacnet.ts`). `covMaxSubscriptions`
+  (default 32, 0–256; 0 is poll only) is per device.
+- **Reads** (`bacnet-read-plan.ts`). Each poll reads `present-value` and
+  `status-flags` of **every point of the read set** with ReadPropertyMultiple,
+  at most **20 objects per request**, whether or not the point is subscribed.
+  The read set is the points whose `sourceKey` is mapped to an active point (the
+  binding's `sourceKeys`); with none (the edge), every point. The library shows a
+  Reject and an Abort as one error with a reason number, so the fallback goes by
+  number, per device and for the life of the adapter instance (only a restart
+  resets it): reason 9 switches that device to one ReadProperty per property;
+  reasons 4 and 11 halve the chunk (20, 10, 5, 2, 1) and at 1 switch to
+  ReadProperty.
+- **Identity** (ADR 0143 Amendment 1 (c), Amendment 2 (a)). Before a device is
+  read, the adapter reads its Device object's `object-identifier` with the
+  wildcard instance 4,194,303. **Until the answer names the binding's
+  `deviceInstance`, that binding's points are `good: false`**, whatever the
+  reason: a different instance, an error, a reject or abort, an odd answer or
+  silence. It is logged once per device (`bacnet device identity not confirmed`,
+  with the reason; no host) and asked again on each poll. This stops a silent
+  read of the wrong controller after an address change. The cost: a controller
+  that does not answer the wildcard read is never read.
+- **Values and quality** (`bacnetSampleOf`). Analog: `raw × scale + offset`.
+  Binary: 0 or 1. Multi-state: the state number (1 or more). A point whose
+  `status-flags` has `fault` or `out-of-service` set, a property error, a
+  timeout, a reject or abort, a value that is not a finite number, a binary
+  value other than 0 or 1, or a multi-state value below 1 is
+  `{ value: 0, good: false }`. The `0` is a placeholder: under `discard_bad`
+  the normaliser drops it. **`in-alarm` and `overridden` do not mark a value
+  bad.** No sample carries `at`: the host stamps receive time (ADR 0061).
+- **A silent device ends its own poll.** The first timeout (or a request that
+  never left) marks the rest of that device's points bad for this poll and the
+  adapter moves to the next device; it is asked again at the next poll.
+
+### COV, with the poll as the fallback
+
+- **Every poll reads every point (R1).** COV only delivers a change sooner. A
+  lost notification is repaired by the next poll, a point that never changes still
+  yields one sample per interval (so the host's stale and `dark` checks see a live
+  point), and each poll sends at least one request per device.
+- **Subscriptions are sent from inside `poll()`**, after the device's reads, one
+  at a time, **unconfirmed**, and only to a device that answered its reads in this
+  poll without falling silent (`bacnet-cov.ts`). At most `covMaxSubscriptions`
+  points per device, the first ones of the read set in profile order; the rest are
+  read by poll only. Each subscription has a process id unique within the adapter
+  instance.
+- **Lifetime and renewal.** The lifetime sent is
+  `min(3600, max(covLifetimeSeconds, ceil(3 × interval in seconds)))`. A
+  subscription is renewed by the first poll that finds its end earlier than
+  `now + 2 × interval`, counted from the time the request was sent. **Above a
+  1,200 s interval the adapter sends no SubscribeCOV** and the endpoint is poll
+  only. The adapter measures the interval itself, from the starts of its own
+  `poll()` calls, because the host removes `pollIntervalMs` from the slice; before
+  the second poll it uses 60 s.
+- **Refusals.** "No space" (error class 3, code 19) is retried no sooner than one
+  `covLifetimeSeconds` later. Any other error means the object does not support
+  COV: the point is not subscribed again until the adapter restarts, and is still
+  read by every poll. A timeout is neither: it is tried again at the next poll.
+  Each is logged once (`bacnet cov refused`, a fixed reason).
+- **Notifications** are accepted only when the sender is the device's resolved
+  address, the process id names a live (acknowledged, not expired) subscription,
+  the monitored object is that subscription's object, and `initiatingDeviceId`
+  equals the binding's `deviceInstance`. Otherwise the datagram is dropped,
+  counted by reason (`wrong-sender`, `unknown-process-id`, `wrong-object`,
+  `wrong-device-instance`), the first of each logged
+  (`bacnet notification dropped`) and the totals logged at `disconnect()`.
+  Nothing is emitted before `subscribe()` or after `disconnect()`. A notification
+  is never an answer for the "disconnected" rule below.
+- **`disconnect()`** sends a cancellation for every live subscription, in
+  parallel and **without the context signal** (the host aborts that signal before
+  it calls `disconnect()`), and waits at most `min(timeoutMs, 4,000 ms)` in total
+  inside the host's 5,000 ms bound, then closes the socket. It never rejects. A
+  cancellation that did not reach the device leaves a subscription that expires at
+  its lifetime and notifies a port nobody holds.
+
+### "Disconnected" on a connectionless protocol
+
+UDP has no connection, so `disconnected` is decided by answers
+(`BacnetNoAnswerError`, `BacnetLinkLostError`):
+
+- If **every** device of the endpoint got no reply of any kind in one whole
+  poll, `poll()` rejects and `health()` reads `disconnected`. An error, a reject
+  or an abort **is** a reply; a timeout is not. The host restarts the adapter
+  through the backoff. After a poll in which any device answered, the endpoint
+  reads `connected` again.
+- A poll where some devices answered resolves; the silent devices' points are
+  `good: false` and the endpoint reads `degraded` (`n of m BACnet devices did not
+  answer`).
+- A failure of the local UDP socket has the same effect as no answer
+  (`BACnet local socket lost`).
+
+### `BACNET_HOSTS` (cloud host only)
+
+`host/config.ts` reads it with `parseBacnetHosts`
+(`packages/shared/src/ingest-adapters/bacnet-hosts.ts`), **the same format and
+parser as `MODBUS_TCP_HOSTS`** (above): names, IPv4 literals, IPv4 CIDR blocks. **Unset
+or empty means the cloud host dials no BACnet endpoint** (fail closed). A bad
+entry stops the host at start with an error that names `BACNET_HOSTS` and the
+entry's position, never its text. The match is on the RTU's configured `host`
+string, never on a resolved address; a name never matches a CIDR block. The guard
+is `host/poll-host-guard.ts` and is checked after the connection slice parses. A
+host that is not a BACnet host (an IPv6 literal, a port, a slash) never matches,
+whatever the list holds. The edge does not read it. Compose passes the variable
+through empty; set `BACNET_HOSTS=bacnet-sim` in `.env` for the local simulator.
+
+### Settings that RTUs on one endpoint must share
+
+Two RTUs with the same `host` and `port` share one adapter and one socket. They
+must also agree on `timeoutMs` and `retries` and `covLifetimeSeconds`
+(ADR 0143 Amendment 2 (b)). The first RTU by id keeps the endpoint; a later RTU
+that differs is skipped as `endpoint-config-conflict` (`SAME_CONNECTION_KEYS` in
+`host/bindings.ts`) instead of silently running on the first RTU's values. The
+RTUs page does not check this when it saves (see *Known limits*). The edge export
+leaves such an RTU out by name for the same reason.
+
+### Skip reasons
+
+Reasons the planner can give a BACnet RTU (health body, logged once per RTU per
+process, never dialled). Every reason but `bacnet-host-not-allowed` is shared with the other protocols:
+
+| Reason | Meaning |
+|---|---|
+| `organization-ingest-disabled` | the RTU's organization has ingest off (detail: organization code) |
+| `missing-rtu-code` | `rtus.rtu_code` is empty, so there is no device key. Onboarding now refuses to save this for a Modbus or BACnet RTU with ingest on and a profile (#1524); an RTUs-page create or patch can still store it |
+| `bacnet-host-not-allowed` | its `host` is not on `BACNET_HOSTS` (an edge-served RTU is not checked) |
+| `endpoint-organization-conflict` | another organization's RTU is already planned on the same `host:port`; the first RTU by id keeps it; detail is the endpoint key |
+| `endpoint-config-conflict` | a second RTU on the endpoint differs in `host`, `port`, `timeoutMs`, `retries` or `covLifetimeSeconds`; detail is the endpoint key |
+| `invalid-connection-config` / `invalid-device-config` | the stored slice does not parse (for example an older flat `{ deviceInstance }` config, or a device with no `points`); detail is the failing paths, never values |
+
+### Known limits
+
+- **IPv4 only, unicast only.** No discovery (no Who-Is, no `object-list` read),
+  no BBMD or foreign-device registration, no routed MS/TP addressing (DNET, DADR).
+  The operator types the host, the device instance and the object list.
+- **One device per address in v1.** The identity check reads the Device object
+  with the wildcard instance, so two bindings with different instances on one
+  address cannot both read. Several devices behind one MS/TP router wait for the
+  routed-addressing row.
+- **A dark device costs time.** A device's first timeout ends its own poll, but
+  each attempt can wait up to about twice `timeoutMs` (the library's one shared
+  sweep timer), `retries + 1` attempts. The devices of one endpoint are polled
+  one after another, so the others wait behind it, and the cadence stretches by
+  the same amount. Lower `timeoutMs` or unbind the dead device.
+- **An interval above 360 s reads as not live between polls** (the freshness
+  window, as for Modbus above), and COV stops at 1,200 s.
+- **Docker NAT can drop a notification.** An edge box runs on a bridge network.
+  A COV notification reaches the container only while the kernel still holds the
+  UDP mapping that the last request made. The window is **not measured** (plan
+  P9; spike S7 at the real-device read). The next poll repairs the value.
+- **The library's COV handling is beta** (its README), and segmented replies are
+  reassembled by library code that was not tested against a segmenting device.
+  No confirmed notifications; the adapter asks for unconfirmed ones.
+- **A controller with a small subscription table** answers "no space" past its
+  limit (`bacserv`'s is 128, shared by every subscriber). Lower `covMaxSubscriptions`.
+- **A host name and an IP address for one controller are two endpoints**, as for
+  Modbus: use one spelling per device.
+- **No subscription count on the health body** (ADR 0016 Amendment 11 (d)).
+- **A cloud host cannot read a site's controllers** without a VPN or a BBMD; that
+  is stated, not solved.
+- **Not yet proved on a real device.** The adapter is checked against the
+  `bacserv` simulator and a loopback test device only. The row stays open until
+  a real BACnet/IP controller is read (ADR 0143 decision 18, *Build record*).
 

@@ -769,11 +769,12 @@ docker compose --profile core --profile ingest --profile bacnet up -d --build
 docker compose ps bacnet-sim          # running; `logs` is quiet when it is healthy
 ```
 
-**Bind a demo RTU.** Importing `bacserv-demo` into an organization (Admin →
-Device profiles → stock profiles) works now. **The bind step below needs F1.3
-PR 9 (the BACnet bind route), which is not on `main` yet**; until it merges
-there is no way to bind an RTU to the profile. After PR 9, bind the RTU to it: host `bacnet-sim`,
-port `47808`, device instance `1234`. The RTU and its organization must have
+**Bind a demo RTU.** Import `bacserv-demo` into an organization (Admin →
+Device profiles → stock profiles), then bind an RTU to it from its row on the
+RTUs page (*BACnet settings*): host `bacnet-sim`,
+port `47808`, device instance `1234`. The RTU needs an RTU code (the device
+key; an RTU saved with ingest on and no code is skipped as `missing-rtu-code`).
+The RTU and its organization must have
 ingest switched on, and its asset points must carry the profile's source keys
 as `source_data_key`. Within one `INGEST_RELOAD_MS` the host plans the
 endpoint; values arrive in `telemetry.point_values` at the poll interval, and a
