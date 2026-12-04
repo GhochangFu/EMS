@@ -2,18 +2,19 @@
 
 ## Status
 
-**Proposed — 2026-12-04.** Drafted for the owner's §10 gate. Questions Q1–Q10
+**Accepted — 2026-12-04** (owner, in chat: "Accept, merge on green";
+proposed the same day). Questions Q1–Q10
 were ruled the same day (owner, in chat, one at a time; see *Rulings*).
 Seven went as recommended; Q1 (Redis joins the copy), Q4 (the compose MinIO
 for now, AWS S3 later) and Q5 (keep the newest backup only, for now)
-changed the draft, and the *Decision* below already reads as ruled. The ADR
-still waits for the owner's acceptance. Nothing is built until the ADR is
-accepted and a step-3 plan is approved. Lines marked *(drafter)* are drafter
+changed the draft, and the *Decision* below reads as ruled. Nothing is built until a step-3 plan
+is approved. The `E8.2` `GATES` entry in `backlog-status.mjs` is removed
+with this acceptance. Lines marked *(drafter)* are drafter
 calls the plan may refine.
 
 Backlog row `E8.2` (P1, 3–4, depends on `F3.3` ✅ and `F4.24` ✅). The
 `GATES` entry in `backlog-status.mjs` (owner ruling 2026-09-16, `F4.123`)
-holds the row until this ADR is accepted. Code citations are to `main` at
+held the row until this ADR was accepted. Code citations are to `main` at
 `3e28f817`.
 
 **Promotes out of AGENTS.md §6** nothing new by name; it is the ADR the
@@ -313,5 +314,5 @@ Asked in chat, one question at a time.
   bucket itself uses the root disk (1.1 GB free); the plan measures the size
   before the first run. The quarterly manual restore needs a scratch host.
 - Follow-ups: the Keycloak-on-Postgres prerequisite row (Q10), filed with
-  this ADR's PR; the `chore(agents):` catch-up; removal of the `E8.2` `GATES`
-  entry when this ADR is accepted; a later env change to AWS S3 (Q4).
+  this ADR's PR; the `chore(agents):` catch-up; the `E8.2` `GATES` entry is
+  removed with the acceptance; a later env change to AWS S3 (Q4).
