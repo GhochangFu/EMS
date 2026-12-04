@@ -257,7 +257,7 @@ export async function assertTheAuditNamesTheBacnetProfileAndNoPoint(ctx: Onboard
  * holds resolves to nothing.
  */
 export async function assertACodeResolvesForItsProtocol(ctx: OnboardingBacnetFixtures): Promise<void> {
-  const bacnet = await profile(ctx, ctx.orgA, "ob8");
+  const bacnet = await profile(ctx, ctx.orgA, "ob7");
   const modbus = await profile(ctx, ctx.orgA, "ob7", { protocol: "modbus_tcp", version: 4 });
   const foreign = await profile(ctx, ctx.orgB, "ob7b");
   const forBacnet = await newestDeviceProfilesByCode(ctx.tenantDb, ctx.orgA, "bacnet", [bacnet.code, foreign.code]);

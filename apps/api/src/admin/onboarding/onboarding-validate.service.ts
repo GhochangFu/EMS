@@ -316,9 +316,11 @@ export class OnboardingValidateService {
           }
         }
         // The 2026-12-04 stack defect: a Modbus TCP or BACnet/IP RTU is routed by `rtuCode` too
-        // (ADR 0016 §3), so ingest on with no device key is refused, as for MQTT above.
+        // (ADR 0016 §3), so ingest on with no device key is refused, as for MQTT above. Only with a
+        // profile named: without one the commit writes ingest off (`committedIngestEnabled`).
         const noDeviceKey = typeof rtu.rtuCode !== "string" || rtu.rtuCode.trim() === "";
-        if (isDeviceProfileProtocol(rtu.protocol) && rtu.ingestEnabled === true && noDeviceKey) {
+        const profileNamed = typeof rtu.config?.profileId === "string";
+        if (isDeviceProfileProtocol(rtu.protocol) && rtu.ingestEnabled === true && profileNamed && noDeviceKey) {
           errors.push({ path: `rtus.${i}.rtuCode`, message: POLL_RTU_CODE_REQUIRED_MESSAGE });
         }
         // F4.326 / ADR 0114 decision 5: a literal `tls: false` commits only for a

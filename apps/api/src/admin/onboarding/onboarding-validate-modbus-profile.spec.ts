@@ -160,5 +160,10 @@ export function assertAPollRtuWithIngestOnNeedsAnRtuCode(): void {
     assert(keyed.length === 0, `${rtu.protocol} with an rtuCode: no rtus.0 error, got ${JSON.stringify(keyed)}`);
     const off = errorsOf({ ...rtu, ingestEnabled: false });
     assert(!off.some((e) => e.path === "rtus.0.rtuCode"), `${rtu.protocol} with ingest off needs no rtuCode`);
+    // Code review C2: without a profile the commit writes ingest off (`committedIngestEnabled`),
+    // so the draft's switch needs no device key.
+    const { profileId: _unbound, ...unbound } = rtu.config as Record<string, unknown>;
+    const noProfile = errorsOf({ ...rtu, config: unbound, ingestEnabled: true });
+    assert(!noProfile.some((e) => e.path === "rtus.0.rtuCode"), `${rtu.protocol} with no profile needs no rtuCode`);
   }
 }
