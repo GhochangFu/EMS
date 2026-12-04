@@ -83,10 +83,10 @@ export async function assertANamedProtocolAppendsAnRtuWithItsDefaultConfig(): Pr
   const rtu = result.draftPatch.rtus?.[0];
   assert(rtu?.protocol === "modbus_tcp", `expected modbus_tcp, got ${String(rtu?.protocol)}`);
   assert(rtu?.config?.port === 502, `expected port 502, got ${String(rtu?.config?.port)}`);
-  // 2026-12-04 stack defect: a poll RTU carries its code as the device key too, so a later
-  // `ingest on` (or the wizard's switch) never commits an RTU ingest cannot route.
-  assert(rtu?.rtuCode === rtu?.code, `the device key is the RTU code, got ${String(rtu?.rtuCode)}`);
+  // 2026-12-04 security review M1: added with ingest off, a poll RTU holds no fleet-wide
+  // device key; `ingest on` writes it (CP10).
   assert(rtu?.ingestEnabled === false, "a Modbus RTU is added with ingest off");
+  assert(rtu?.rtuCode === undefined, `no device key while ingest is off, got ${String(rtu?.rtuCode)}`);
 }
 
 /** R2 — `defaultConfig` reads the topic out of the message. */

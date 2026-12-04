@@ -60,9 +60,9 @@ export function assertAModbusRowCarriesItsUnitIdAndProfileCode(): void {
   assert(JSON.stringify(rtu.config) === JSON.stringify({ host, port, device: { unitId: 7 } }), `got ${JSON.stringify(rtu.config)}`);
   assert(modbusDraftConfigSchema.safeParse(rtu.config).success, "the row passes the Modbus draft schema");
   assert(rtu.ingestEnabled === false, "ingest is switched on in the chat or the wizard, never by the sheet");
-  // 2026-12-04 stack defect: the sheet's `rtu_code` is the device key, so switching ingest on later
-  // in the chat or the wizard commits an RTU ingest can route.
-  assert(rtu.rtuCode === rtu.code && rtu.code !== "", `the device key is the row's rtu_code, got ${String(rtu.rtuCode)}`);
+  // 2026-12-04 security review M1: with ingest off the row holds no fleet-wide device key; the
+  // chat's `ingest on` writes the row's code (CP10), and the validator refuses ingest on without one.
+  assert(rtu.rtuCode === undefined, `no device key while ingest is off, got ${String(rtu.rtuCode)}`);
   assert(JSON.stringify(parsed.rtuProfileCodes) === JSON.stringify([{ rtuIndex: 1, code: "pm5110" }]), `got ${JSON.stringify(parsed.rtuProfileCodes)}`);
   const plain = parse(modbusRows("", ""));
   assert(JSON.stringify(plain.rtus[1].config) === JSON.stringify({ host, port }), "blank cells add nothing");

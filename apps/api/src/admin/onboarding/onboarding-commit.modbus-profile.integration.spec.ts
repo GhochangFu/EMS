@@ -97,7 +97,14 @@ function draft(
     },
     // An RTU with ingest on carries its device key (the validator refuses it without one).
     rtus: [
-      { code: `${code}-RTU`, displayName: `${code} RTU`, protocol: "modbus_tcp", config, ingestEnabled, ...(ingestEnabled ? { rtuCode: `${code}-RTU` } : {}) },
+      {
+        code: `${code}-RTU`,
+        displayName: `${code} RTU`,
+        protocol: "modbus_tcp",
+        config,
+        ingestEnabled,
+        ...(ingestEnabled ? { rtuCode: `${code}-RTU` } : {}),
+      },
     ],
     // The seeded catalog holds `kw`; declared with no unit or domain, the commit reuses that row.
     pointKeys: [{ code: "kw", name: "Active Power" }],

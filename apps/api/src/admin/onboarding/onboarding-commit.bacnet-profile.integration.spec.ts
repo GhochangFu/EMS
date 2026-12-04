@@ -65,7 +65,16 @@ function draft(ctx: OnboardingBacnetFixtures, name: string, config: Record<strin
   return {
     location: { code, slug: code.toLowerCase(), name: `F1.3 PR 11 ${name}`, type: "smoc_campus", latitude: 0, longitude: 0 },
     // An RTU with ingest on carries its device key (the validator refuses it without one).
-    rtus: [{ code: `${code}-RTU`, displayName: `${code} RTU`, protocol: "bacnet", config, ingestEnabled, ...(ingestEnabled ? { rtuCode: `${code}-RTU` } : {}) }],
+    rtus: [
+      {
+        code: `${code}-RTU`,
+        displayName: `${code} RTU`,
+        protocol: "bacnet",
+        config,
+        ingestEnabled,
+        ...(ingestEnabled ? { rtuCode: `${code}-RTU` } : {}),
+      },
+    ],
     // The seeded catalog holds `kw`; declared with no unit or domain, the commit reuses that row.
     pointKeys: [{ code: "kw", name: "Active Power" }],
     assets: [{ rtuIndex: 0, code: `${code}-AS`, name: `${code} asset`, siteName: "F1.3 site", domain: ctx.domain }],
