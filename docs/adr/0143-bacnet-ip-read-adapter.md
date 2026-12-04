@@ -15,6 +15,10 @@ Backlog row `F1.3` (Track A, Wave 1, P0, 10–12, depends on `F1.1` ✅). The
 row stays ⬜ until the plan is approved and the build starts. Code citations are to `main` at
 `df7d9cda`.
 
+**Built 2026-12-03 (#1510–#1523), defect fix #1524, local stack check
+2026-12-04** — see *Build record*. The row is 🔵; it closes on the
+real-device read (decision 18, Q12).
+
 **Promotes out of AGENTS.md §6** the BACnet line of "Real protocol adapters
 for BACnet, SNMP, OPC-UA, REST polling, DCS". SNMP, OPC-UA, REST polling and
 DCS stay in §6. The `chore(agents):` edit is owed separately (§9.10, §10.1).
@@ -684,3 +688,155 @@ BACnet.
   number (`readProperty(receiver, objectId, propertyId, options?)`), unlike
   `readPropertyMultiple`'s `{ id, index }`. Still owed: S1 re-checked on
   Node 24 (this container has Node 22).
+
+### The pull requests (2026-12-03/04)
+
+Fifteen merged pull requests, plus this one. "Plan PR" is the numbering of
+[the plan](../plans/f1.3-bacnet-ip-read-adapter.md) §4.
+
+| PR | Plan PR | What |
+|---|---|---|
+| #1510 | — | This ADR and ADR 0016 Amendment 11 (docs). |
+| #1511 | — | The plan and Amendment 1 (docs). |
+| #1512 | 1 | Split `onboarding.service.ts` (`F4.405`): `onboarding-upload.ts`, `onboarding-restore.ts`; 998 → 830 lines; no spec changed. |
+| #1513 | 4 | Migration `0165_device_profiles_bacnet_protocol.sql` (journal idx 166): `device_profiles_protocol_check` widened to `('modbus_tcp', 'bacnet')`; `DEVICE_PROFILE_PROTOCOLS`. |
+| #1514 | 3 | The `hybrid` adapter mode in the host (ADR 0016 Amendment 11): types, supervisor, bindings, edge config, conformance suite. |
+| #1515 | 2 | `@bacnet-js/client` 3.3.2, exact; S1–S3. |
+| #1516 | 5 | Shared BACnet schemas, shared profile parts, `BACNET_HOSTS` parser, the stock index. |
+| #1517 | 7 | Device profile contracts, API and web client dispatch on `protocol`. |
+| #1518 | — | Amendment 2 and the S4 record (docs). |
+| #1519 | 6 | The adapter: read plan, COV table, transport, `BACNET_HOSTS` guard, registry and wired list, static read-only test, loopback test device. |
+| #1520 | 8 | Profile editor and page dispatch on protocol. |
+| #1521 | 10 | The local `bacserv` simulator, its compose service and network, the `bacserv-demo` profile; S5, S6. |
+| #1522 | 9 | `PUT /admin/rtus/:id/bacnet`, the RTU row and dialog, `rtu-poll-endpoint.ts`, the BACnet edge export. |
+| #1523 | 11 | Onboarding binds a BACnet profile (chat, workbook, validate, commit); the endpoint lock and cross-organization check on every BACnet RTU of a draft. |
+| #1524 | — | Fix found by the local check below: a Modbus or BACnet RTU with ingest on and no `rtuCode` is refused by the validator. |
+| PR 12 | 12 | This record, `docs/ingest-host.md`, `docs/edge-gateway.md`, `docs/bacnet-device-profiles.md`, `docs/local-setup.md`, the plan's error notes, the backlog rows. |
+
+### As built — where the code differs from this record or its plan
+
+- **The library's typings are wrong in three places.** `initiatingDeviceId`
+  decodes as `{ type, instance }`, not the number `CovNotifyPayload` declares
+  (the identity check compares `.instance`; S4). `readProperty` takes the
+  property id as a number, unlike `readPropertyMultiple`'s `{ id, index }` (S4).
+  In Node ESM the class is reached as `.default` of the default import, in
+  Vitest as the default import itself; `bacnetClientClassOf` accepts both, and
+  a test runs both ways with a `node --input-type=module` probe (S1, PR 6).
+- **A Reject and an Abort look the same to our code** (S3): both are
+  `BacnetAbort - Reason:<n>`, so decision 8's ladder goes by reason number, and
+  the adapter's log line is `reject-or-abort-<n>`. The library has no API to send
+  either; the tests build them by hand.
+- **The library matches a reply to a request by invoke id alone**, from any
+  sender, so anything that could reach the adapter's port could answer for a
+  device (PR 6 security review, blocking). The transport therefore keeps its own
+  UDP socket (bound to port 0, as decision 5 says) **and its own peer filter**: a
+  datagram whose sender is not exactly the configured device's address and port
+  is dropped before the library sees it (`bacnet-transport.ts`,
+  `BacnetLibraryTransport`).
+- **The PR 3 hybrid conformance suite assumed a push before the first poll.**
+  A hybrid adapter that subscribes lazily (decision 4: every SubscribeCOV is sent
+  from inside `poll()`) could not pass it. PR 6 changed
+  `runHybridCases` in `adapter-contract.spec.ts` to run one `poll()` after
+  connect, before the push checks; PR 3's meta suite still catches every defect.
+- **Onboarding could save a BACnet RTU on another organization's device
+  address until PR 11.** The bind route and reactivation had the endpoint lock
+  and the cross-organization check (decision 11) from PR 9; the onboarding commit
+  could still store a `bacnet` row without them (PR 9 security review S1).
+  PR 11 locks and checks every BACnet RTU of a draft, with or without a profile
+  (integration case OB5, a 409).
+- **The simulator is pinned by git commit, not by a tarball SHA-256** (owner
+  ruling P10, amended 2026-12-03). The build proxy refused the archive URL, so a
+  hash of the archive could not be computed; the Dockerfile fetches
+  `refs/tags/bacnet-stack-1.7.0` and stops unless it is commit
+  `03acade70f4586b4f9aacd77c13d63f6192a021c` (the S4 commit). **The write tool
+  is `bacwpm`, not `bacwp`:** 1.7.0 has no buildable `bacwp` (S6). The plan carries
+  a dated note.
+- **The workbook never handled BACnet rows before PR 11.** A BACnet row got an
+  MQTT-shaped config that validation refused. PR 11 gives it a BACnet-shaped
+  config, a trailing `device_instance` column, and refuses a blank host or a port
+  that is not a whole number (XB6).
+- **Raw points with no profile** (owner ruling 2026-12-03, as Modbus): a BACnet
+  draft may carry its own `device.points`; it is stored parsed and committed with
+  ingest off, and the endpoint check still applies.
+- **Same-organization RTUs on one endpoint with different settings** (owner
+  ruling 2026-12-03): the bind accepts them and the host skips one by name; it may
+  be the older RTU. Filed as a follow-up row for `F1.2` and `F1.3` together.
+
+### Verification layers (AGENTS.md §4.6)
+
+**Cloud sessions, from the PR bodies.** Unit, contract and jsdom suites green in
+every code PR (the full `pnpm test`: 21,582 passed and none failed at PR 9; at
+PR 11 green except the known `supervisor-buffer` flake, `F4.356`), with a named mutation per assertion (PR 6 ran every plan mutation plus
+the review ones; each failed its named test). The static tests
+`tests/f1.3-device-profiles-protocol.test.ts` (PR 4),
+`tests/f1.3-bacnet-read-only.test.ts` (PR 6),
+`tests/f1.3-edge-export-bacnet.test.ts` (PR 9) and the extended
+`tests/f4.61-ingest-network-isolation.test.ts` (PR 10) hold the migration, the
+read-only rule, the edge file and the simulator's shape. The real-socket loopback
+round trip (PR 6, `host/bacnet-roundtrip.spec.ts`) and the native S4–S6 runs
+against `bacserv` 1.7.0 are the only reads of a real UDP peer in the cloud. Code,
+security and compliance reviewers ran on every code PR; the findings are in each
+PR body. **The cloud sessions had no Docker and no database:** the Postgres
+integration suites (PR 4, 7, 9, 11) ran in CI, and the stack, API, ingest and
+browser layers of every PR were owed locally.
+
+**Local Docker stack, 2026-12-04, on `main` `d8da77e0`** (PRs 1–11 merged;
+`bacnet-sim` image built here):
+
+- **Image and build.** The simulator image runs as uid 10001. The migration's
+  CHECK is widened on the local database. `hybrid` is in the ingest image's
+  `dist`.
+- **Ingest, COV and poll.** With a 60 s poll interval, each driven point stored
+  51 samples in 2.5 minutes (about every 3 s, by COV); the static analog input
+  stored one sample per poll. The MQTT endpoint was not replaced at a reload.
+- **Disconnect and recovery.** With `bacnet-sim` stopped the endpoint read
+  `disconnected` and the host made 7 backoff restarts; after the simulator
+  started the endpoint recovered.
+- **API, from a signed-in browser tab.** A BACnet profile create answered 201; a
+  new version 201 with `verified` reset; a Modbus-protocol version on a BACnet
+  profile 400. The bind answered 200 (9 points); a bind from another organization
+  to the same endpoint 409. The edge export wrote only the mapped point and
+  listed 8 left out; `edge-main.js` on that file read the simulator and buffered.
+  The onboarding commit answered 200, and the cross-organization commit 409.
+- **Browser.** The profiles and RTUs pages show the BACnet rows (DOM reads). The
+  profile editor's click-through was **not done**; the jsdom specs of PR 8 cover
+  it.
+
+**AWS demo, T6.0 (deployed `d8da77e0`, 2026-12-04):** 0 BACnet connection
+configs, 0 BACnet device profiles, 0 BACnet onboarding drafts; the widened CHECK
+is applied. So nothing on AWS is a BACnet device, and no real-device test is
+possible there.
+
+**Defect found by the local check, and fixed (#1524).** An onboarding commit
+accepted a `modbus_tcp` or `bacnet` RTU with a bound profile, ingest on and no
+`rtuCode`. It stored `rtus.rtu_code = NULL` with ingest on, and the host skipped
+it as `missing-rtu-code` with nothing to tell the operator (the device key is
+`rtus.rtu_code`, ADR 0016 §3). Owner ruling 2026-12-04, option A: the validator
+refuses it at `rtus.N.rtuCode` (the commit runs the validator, so it answers 400
+and writes nothing); the guided chat's `ingest on` fills `rtuCode` with the RTU
+code. No ADR amendment: decision 15 already rests on the device key. Re-tested
+locally on `main` `eb032d24`: the commit was refused with 400 naming both paths
+(`rtus.0.rtuCode`, `rtus.1.rtuCode`) and nothing was written; then, with codes
+set, it answered 200, both endpoints were connected, samples were arriving, and
+the host skipped none (`skipped=0`). The RTUs-page create and patch still accept
+the same combination for any protocol (pre-existing; filed).
+
+### Owed
+
+- **The real-device read (decision 18, Q12).** One read through the product from
+  a real BACnet/IP controller, recorded as the plan's §7 describes, with spike
+  S7 (the Docker NAT window of P9). **The row `F1.3` stays 🔵 until then**, and
+  `bacserv-demo` is never flipped to `verified: true`.
+- **S1 re-checked on Node 24** (the S4 container ran Node 22).
+- **The `chore(agents):` sweep** of this ADR's *Consequences* list (separate PR,
+  §9.10), `docs/roadmap.md`, the A4 park text, and ADR 0123 Q14's one-line note.
+- **Follow-up rows** `F4.407`–`F4.418` in `docs/BACKLOG.md` (same-endpoint settings
+  409; a draft's unbound `device.profile`; Modbus workbook blank cells; workbook
+  error order; no BACnet template row; the chat's placeholder device instance;
+  splitting `onboarding-excel.service.spec.ts`; the RTUs page's ingest-on with no
+  `rtu_code`; `rtuCode` `.trim()`; splitting `bindings.ts`; the uplink receiver's
+  bind address; the ingest Dockerfile's unlocked install), and a note on `F4.356`.
+  Rows for discovery, routed MS/TP addressing, a CSV paste, IPv6, a subscription
+  count on the health body, confirmed notifications and re-applying an edited
+  profile to bound devices are still to be filed with the sweep.
+- **The `edge:export` script line**, owed to the owner since `F1.2`.

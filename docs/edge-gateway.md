@@ -197,6 +197,88 @@ The export is a snapshot. Editing a profile or the interval in the product does
 not reach a running box (a cloud-to-edge push is not built): export again and
 replace the file.
 
+### A BACnet/IP endpoint (ADR 0143, `F1.3`)
+
+**The edge is the field deployment for BACnet.** The box reads the controllers on
+the site LAN with unicast requests, so no BBMD and no inbound route is needed; only
+outbound HTTPS leaves the site. Reading BACnet from the cloud host is for a host on
+the same private network as the controllers
+([`ingest-host.md`](./ingest-host.md), *BACnet/IP*). BACnet/IP has no
+authentication: never forward UDP 47808 to the internet.
+
+```json
+{
+  "endpoints": [
+    {
+      "protocol": "bacnet",
+      "config": { "host": "10.20.0.30", "port": 47808, "timeoutMs": 3000, "retries": 1, "covLifetimeSeconds": 300 },
+      "devices": [
+        {
+          "deviceKey": "SITE-AHU-01",
+          "device": {
+            "deviceInstance": 1234,
+            "covMaxSubscriptions": 32,
+            "profile": { "code": "site-ahu-points", "version": 1 },
+            "points": [
+              { "sourceKey": "supply_air_temp", "objectType": "analog-input", "objectInstance": 3, "scale": 1, "offset": 0, "unit": "degC" },
+              { "sourceKey": "fan_status", "objectType": "binary-input", "objectInstance": 7, "scale": 1, "offset": 0 }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `config` is `{ host, port = 47808, timeoutMs = 3000, retries = 1,
+  covLifetimeSeconds = 300 }` plus the optional `pollIntervalMs`
+  (1,000–3,600,000 ms; the adapter default is 60 s). `host` is an IPv4 literal or
+  a host name, never an IPv6 literal. The edge reads `pollIntervalMs` itself and
+  removes it before the adapter's schema, as for Modbus.
+- `device` is `{ deviceInstance, covMaxSubscriptions = 32, profile?, points }`;
+  `profile` is provenance only. `deviceInstance` is **checked**, not only stored:
+  the box reads the Device object with the wildcard instance and reads no point
+  until the answer matches. Point fields are in
+  [`bacnet-device-profiles.md`](./bacnet-device-profiles.md).
+- **No `sourceKeys` is needed.** With none, the adapter reads and subscribes every
+  point listed. `BACNET_HOSTS` does not apply on the box.
+- Several devices behind one address are not supported in v1 (one device per
+  address, because of the identity check); RTUs on one `host:port` must agree on
+  `timeoutMs`, `retries` and `covLifetimeSeconds`.
+- **COV through Docker NAT.** The box runs on a bridge network
+  (`deploy/edge/docker-compose.yml`, no `ports:`). A COV notification reaches the
+  container only while the kernel holds the UDP mapping that the last request
+  made. How long that is **has not been measured** (to be measured at the
+  real-device read, ADR 0143 plan P9). A notification that is dropped is repaired
+  by the next poll; the poll interval is the guaranteed freshness.
+
+**Export it from the product.** The same CLI as Modbus writes both protocols into
+one file (Modbus endpoints first). Bind each RTU to a BACnet profile on the RTUs
+page (or in onboarding), assign the RTUs to the edge gateway, then run, from the
+repository root:
+
+```bash
+tsx packages/db/src/edge-config-export-cli.ts --organization <code> --gateway <code> [--out <file>] [--force]
+```
+
+(The `pnpm edge:export` script line is still owed, as above.) The rules are the
+Modbus ones, with these BACnet details (`packages/db/src/edge-config-export-bacnet.ts`):
+
+- **Mapped points only** (ADR 0143 Amendment 1 (a)). A device carries the points
+  whose `sourceKey` an active measured point of that RTU maps. The rest are listed
+  on stderr as `BACnet points left out of <rtu>`. **A new mapping needs a new
+  export.**
+- **One endpoint per `host:port`.** The first RTU by code keeps the connection
+  settings; a later RTU whose `timeoutMs`, `retries` or `covLifetimeSeconds`
+  differ is left out with a `not exported: <rtu>: …` line, never written onto the
+  first RTU's values (Amendment 2 (b)).
+- **The resolved `pollIntervalMs`**: the RTU's own value, else the organization's
+  default, the shortest on a shared `host:port`; if every RTU falls through to the
+  adapter default, no key is written. **No `sourceKeys` key.**
+- An RTU that is not bound to a profile, or has no point mapped, is left out with
+  its reason, as for Modbus.
+
 ## The uplink
 
 `src/host/uplink-client.ts` is the supervisor's `writeSamples`: a resolve is
