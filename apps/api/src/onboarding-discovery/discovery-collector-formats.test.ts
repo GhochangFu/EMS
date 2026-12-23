@@ -1,6 +1,8 @@
 import { describe, it } from "vitest";
 
 import {
+  aDeviceKeeps1024Keys,
+  aFramesFormatDoesNotClaimAnotherArray,
   aJsonMessageOfTheSameLengthStaysJson,
   aPheEnvelopeDecodesWithTheBuiltin,
   aShortBinaryFrameIsNoFormat,
@@ -10,6 +12,8 @@ import {
   theBcplSampleDecodesWithItsFormat,
   theFirstFormatStaysAndTheChosenGoesFirst,
   theGoatFrameDecodesWithTheBinaryFormat,
+  theBestFittingFramesFormatWins,
+  thePlantMessageIsOneDevice,
   theVapFaultChannelsAreAbsent,
 } from "./discovery-collector-formats.spec";
 
@@ -28,4 +32,11 @@ describe("F4.343 — the discovery collector tries binary formats (ADR 0119 deci
   it("C8 leaves the VAP fault channels out", () => theVapFaultChannelsAreAbsent());
   it("C9 never reads a JSON message as a binary record", () => aJsonMessageOfTheSameLengthStaysJson());
   it("C10 counts a short binary frame as no-format", () => aShortBinaryFrameIsNoFormat());
+});
+
+describe("F4.425 — the discovery collector tries the frames root (ADR 0116 Amendment 1)", () => {
+  it("C11 decodes the plant message as one device", () => thePlantMessageIsOneDevice());
+  it("C12 does not claim another format's array", () => aFramesFormatDoesNotClaimAnotherArray());
+  it("C13 keeps 1,024 keys on one device", () => aDeviceKeeps1024Keys());
+  it("C14 picks the best fitting of two plants' formats", () => theBestFittingFramesFormatWins());
 });

@@ -37,7 +37,8 @@ export const MQTT_DISCOVERY_MIN_WINDOW_SECONDS = 5;
 export const MQTT_DISCOVERY_MAX_MESSAGES = 5_000;
 export const MQTT_DISCOVERY_MAX_PAYLOAD_BYTES = 256 * 1024;
 export const MQTT_DISCOVERY_MAX_DEVICES = 200;
-export const MQTT_DISCOVERY_MAX_KEYS_PER_DEVICE = 500;
+/** The readings one `frames` payload format may hold: a whole plant on one topic (ADR 0116 Amendment 1). */
+export const MQTT_DISCOVERY_MAX_KEYS_PER_DEVICE = 1_024;
 /** Decisions Q2: a total-keys cap per job, so the stored result stays well under 1 MB. */
 export const MQTT_DISCOVERY_MAX_TOTAL_KEYS = 5_000;
 export const MQTT_DISCOVERY_SAMPLE_STRING_MAX = 64;

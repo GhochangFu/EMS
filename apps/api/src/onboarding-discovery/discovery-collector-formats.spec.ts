@@ -207,3 +207,87 @@ export function aShortBinaryFrameIsNoFormat(): void {
   c.offer("Haringhata_GOAT", GOAT.subarray(0, 99));
   expect(c.result()).toMatchObject({ messages: 0, skipped: 1, skippedReasons: { "no-format": 1 } });
 }
+
+/** `F4.425` — the plant format; the sample's values are invented. */
+const plantFormat = (readings: unknown[]): DiscoveryFormat => ({
+  code: "invented-plant-frames",
+  definition: mqttPayloadFormatDefinitionSchema.parse({
+    kind: "declarative",
+    root: "frames",
+    frames: { name: ["TagName"], start: ["addrStart"] },
+    invalidNumbers: "null",
+    readings,
+  }),
+});
+const PLANT = plantFormat([
+  { key: "pump_1_run", frame: "NOC_DATA_BOP_BOOL", start: 1001, bit: { path: ["Data"], index: 0, bit: 0 } },
+  { key: "power_factor", frame: "NOC_DATA_BOP_REAL_PART1", field: ["Data", 1] },
+]);
+const PLANT_SAMPLE =
+  '[{"Data":[20489],"TagName":"NOC_DATA_BOP_BOOL","addrStart":1001},{"Data":[0.0,-nan],"TagName":"NOC_DATA_BOP_REAL_PART1","addrStart":1041}]';
+
+/** C11 — the plant message is one device named by its topic, `-nan` shown as "null". */
+export function thePlantMessageIsOneDevice(): void {
+  const c = createDiscoveryCollector({ formats: [...FORMATS, PLANT] });
+  c.offer("INVENTED_STP/data", PLANT_SAMPLE);
+  expect(c.result().devices).toEqual([
+    {
+      topic: "INVENTED_STP/data",
+      devId: "INVENTED_STP/data",
+      messageCount: 1,
+      payloadFormat: "invented-plant-frames",
+      keys: [
+        { sourceKey: "pump_1_run", sampleValue: 1 },
+        { sourceKey: "power_factor", sampleValue: "null" },
+      ],
+    },
+  ]);
+}
+
+/**
+ * C12 — a `frames` format takes its key from the topic, so it reads any array
+ * without failing. Listed before the register-array format, it must not claim a
+ * BCPL message none of whose frames it knows.
+ */
+export function aFramesFormatDoesNotClaimAnotherArray(): void {
+  const c = createDiscoveryCollector({ formats: [...BUILTIN_DISCOVERY_FORMATS, PLANT, BCPL] });
+  c.offer("BCPL_LAK_PLANT_03_LAKWA/data", BCPL_SAMPLE);
+  expect(c.result().devices.map((d) => [d.devId, d.payloadFormat])).toEqual([["BCPL_LAKWA_02", "thinkiot-register-array"]]);
+
+  const alone = createDiscoveryCollector({ formats: [PLANT] });
+  alone.offer("t/1", BCPL_SAMPLE);
+  expect(alone.result()).toMatchObject({ messages: 0, skippedReasons: { "no-format": 1 } });
+}
+
+/** C13 — one device keeps all 1,024 readings of the largest format, and is not truncated. */
+export function aDeviceKeeps1024Keys(): void {
+  const largest = plantFormat(Array.from({ length: 1024 }, (_, i) => ({ key: `k${i}`, frame: "F", field: ["Data", i] })));
+  const c = createDiscoveryCollector({ formats: [largest] });
+  c.offer("t/1", JSON.stringify([{ TagName: "F", Data: Array.from({ length: 1024 }, (_, i) => i) }]));
+  const r = c.result();
+  expect(r.devices[0]?.keys).toHaveLength(1024);
+  expect(r.truncated).toBe(false);
+}
+
+/**
+ * C14 — two plants' formats share a frame name. The one that fits the message best decodes it, in
+ * either order, whether the other is smaller or larger; the RTU's chosen format (first) still wins.
+ */
+export function theBestFittingFramesFormatWins(): void {
+  const bool = { key: "pump", frame: "NOC_DATA_BOP_BOOL", field: ["Data", 0] };
+  const small = { ...plantFormat([bool]), code: "a-small" };
+  const right = { ...plantFormat([bool, { key: "flow", frame: "NOC_DATA_SBR_REAL", field: ["Data", 0] }]), code: "b-right" };
+  const large = {
+    ...plantFormat([bool, { ...bool, key: "x", field: ["Data", 1] }, ...[1, 2, 3].map((i) => ({ key: `other_${i}`, frame: "OTHER", field: ["Data", i] }))]),
+    code: "c-large",
+  };
+  const body = JSON.stringify([{ TagName: "NOC_DATA_BOP_BOOL", Data: [1, 2] }, { TagName: "NOC_DATA_SBR_REAL", Data: [5] }]);
+  const chosen = (formats: DiscoveryFormat[]) => {
+    const c = createDiscoveryCollector({ formats });
+    c.offer("INVENTED_B/data", body);
+    return c.result().devices[0]?.payloadFormat;
+  };
+  expect(chosen([...BUILTIN_DISCOVERY_FORMATS, small, right, large])).toBe("b-right");
+  expect(chosen([...BUILTIN_DISCOVERY_FORMATS, large, right, small])).toBe("b-right");
+  expect(chosen([small, ...BUILTIN_DISCOVERY_FORMATS, right, large])).toBe("a-small");
+}

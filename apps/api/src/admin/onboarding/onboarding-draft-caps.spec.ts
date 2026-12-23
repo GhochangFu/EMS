@@ -22,6 +22,7 @@ import {
   draftCountProblem,
   workbookSectionCountProblem,
 } from "./onboarding-draft-caps";
+import { patchDraftBodySchema } from "./onboarding.schema";
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
@@ -710,4 +711,28 @@ export function assertW5ADraftOverTheTemplateCapIsRefused(): void {
 export function assertW6ADraftAtTheTemplateCapIsAccepted(): void {
   const problem = draftCountProblem({ templates: times(MAX_ONBOARDING_TEMPLATES, stockTemplateAt) });
   assert(problem === null, `a draft at the template cap commits, got "${String(problem)}"`);
+}
+
+/**
+ * `F4.425` (ADR 0116 Amendment 1 decision 7): a plant in one MQTT message is one RTU with about 700
+ * points. The draft takes them over 60 assets that share 40 point keys, and the whole `PATCH` body
+ * stays under the framework's 100 kB limit, which this route keeps. The points carry no `unit` or
+ * `sensorCode`: with both on every point the body passes the limit, and the draft goes in parts.
+ */
+export function assertSevenHundredPointsOnOneRtuFitTheDraft(): void {
+  const draft = {
+    rtus: [{ code: "PLANT", displayName: "Invented plant", protocol: "mqtt", rtuCode: "INVENTED_STP/plant/data" }],
+    assets: Array.from({ length: 60 }, (_, i) => ({ rtuIndex: 0, code: `ASSET_${i}`, name: `Asset ${i}`, siteName: "Invented", domain: "WATER" })),
+    assetPoints: Array.from({ length: 700 }, (_, i) => ({
+      assetIndex: i % 60,
+      pointKey: `pump_running_status_${i % 40}`,
+      sourceDataKey: `noc_data_bop_bool_w${i >> 4}_b${i % 16}`,
+      source: "discovery" as const,
+    })),
+  };
+  const parsed = patchDraftBodySchema.safeParse({ draft });
+  assert(parsed.success, `the draft schema refused it: ${parsed.success ? "" : JSON.stringify(parsed.error.issues.slice(0, 3))}`);
+  assert(draftCountProblem(draft as unknown as OnboardingDraft) === null, "a draft count cap refused 700 asset points");
+  const size = JSON.stringify({ draft }).length;
+  assert(size < 100 * 1024, `the PATCH body is ${size} characters, over the 100 kB limit`);
 }

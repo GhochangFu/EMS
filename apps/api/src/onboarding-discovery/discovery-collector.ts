@@ -29,7 +29,7 @@ import { looksLikeCredential } from "../security/credential-detect";
  * **Caps, in order per message.** A payload over 256 KiB is counted and
  * skipped. Past 5,000 parsed messages the next one truncates and stops. A
  * payload that is not an envelope (bad JSON, no `dev_id`) is skipped. A new
- * `(topic, devId)` past 200 devices truncates and stops. Past 500 keys on one
+ * `(topic, devId)` past 200 devices truncates and stops. Past 1,024 keys on one
  * device a new key truncates that device only. Past 5,000 keys in total a
  * new key truncates and stops (decisions Q2: the stored result stays well
  * under 1 MB). `stopped` tells the job to disconnect at the first cap.
@@ -158,6 +158,14 @@ function isJsonText(bytes: Uint8Array): boolean {
  * JSON — worked out once, at the first binary format that could apply. JSON
  * formats cannot decode non-JSON bytes, so the list's order between the two
  * kinds does not matter.
+ *
+ * `F4.425` (ADR 0116 Amendment 1): a `frames` format takes its device key from
+ * the topic, so it reads **any** JSON array of objects and simply finds none of
+ * its frames. Its decode counts only when it yields a reading; otherwise it
+ * would claim every register-array message listed after it. Frame names are
+ * generic, so two plants' formats can share one: unless the RTU's chosen format
+ * (listed first) decodes, the `frames` format that fits best wins: the most
+ * readings present, less the readings missing.
  */
 function decodeWithFirst(
   formats: readonly DiscoveryFormat[],
@@ -165,7 +173,12 @@ function decodeWithFirst(
   bytes: Uint8Array,
 ): { code: string; records: MqttDecodedRecord[] } | null {
   let json: boolean | undefined;
+  let best: { code: string; records: MqttDecodedRecord[]; fit: number } | null = null;
   for (const format of formats) {
+    const framed = framesReadings(format.definition);
+    if (best !== null && framed === null) {
+      continue;
+    }
     if (format.definition.kind === "binary") {
       if (format.definition.length !== bytes.byteLength) {
         continue;
@@ -176,11 +189,33 @@ function decodeWithFirst(
       }
     }
     const decoded = decodeMqttPayload(format.definition, topic, bytes);
-    if (decoded.ok && decoded.records.some((record) => record.deviceKey.trim() !== "")) {
+    if (!decoded.ok) {
+      continue;
+    }
+    if (framed !== null) {
+      const present = Object.keys(decoded.records[0]?.values ?? {}).length;
+      if (present === 0) {
+        continue;
+      }
+      if (format === formats[0]) {
+        return { code: format.code, records: decoded.records };
+      }
+      const fit = present - (framed - present);
+      if (best === null || fit > best.fit) {
+        best = { code: format.code, records: decoded.records, fit };
+      }
+      continue;
+    }
+    if (decoded.records.some((record) => record.deviceKey.trim() !== "")) {
       return { code: format.code, records: decoded.records };
     }
   }
-  return null;
+  return best;
+}
+
+/** How many readings a `frames` format defines; `null` for any other format. */
+function framesReadings(definition: MqttPayloadFormatDefinition): number | null {
+  return definition.kind === "declarative" && definition.root === "frames" ? definition.readings.length : null;
 }
 
 export function createDiscoveryCollector(opts: {

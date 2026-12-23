@@ -7,7 +7,7 @@ import { connect, type MqttClient } from "mqtt";
 import type { BmsTx } from "../database/tenant-context";
 import type { CredentialCryptoService } from "../security/credential-crypto.service";
 import { until } from "../testing/until";
-import { mqttPayloadFormatDefinitionSchema } from "@bms/shared";
+import { MQTT_DISCOVERY_MAX_KEYS_PER_DEVICE, mqttPayloadFormatDefinitionSchema } from "@bms/shared";
 
 import { BUILTIN_DISCOVERY_FORMATS, type DiscoveryFormat } from "./discovery-collector";
 import type { DiscoveryAuditRow, DiscoveryJobStore, StoredDiscovery } from "./discovery-job-store";
@@ -182,7 +182,7 @@ export type WindowOutcome = {
 
 /**
  * Two concurrent jobs: `devices` on `<prefix>/a` (two `dev_id`s on two
- * topics) and `wide` on `<prefix>/w` (one device with 501 keys). A publisher
+ * topics) and `wide` on `<prefix>/w` (one device with 1,025 keys). A publisher
  * keeps sending to both until both windows end, and an observer on
  * `<prefix>/#` — the concurrent ingest-style subscriber — counts everything.
  */
@@ -204,7 +204,7 @@ export async function runWindow(suite: MqttSuite): Promise<WindowOutcome> {
     finished = true;
   });
 
-  const wideValues = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`k${i}`, i]));
+  const wideValues = Object.fromEntries(Array.from({ length: MQTT_DISCOVERY_MAX_KEYS_PER_DEVICE + 1 }, (_, i) => [`k${i}`, i]));
   let sent = 0;
   while (!finished) {
     await publisher.publishAsync(`${suite.prefix}/a/x`, JSON.stringify({ dev_id: "DEV-A", values: { kw: 1.5, kva: 2 } }), { qos: 1 });
@@ -239,8 +239,8 @@ export function assertBothDevicesAndTheirKeys(o: WindowOutcome, prefix: string):
 export function assertTheWideDeviceIsTruncated(o: WindowOutcome): void {
   const s = o.wide.stored();
   assert(
-    s?.status === "done" && s.truncated && s.devices[0]?.keys.length === 500,
-    `501 keys on one device must truncate it to 500; got truncated=${String(s?.truncated)} keys=${s?.devices[0]?.keys.length}`,
+    s?.status === "done" && s.truncated && s.devices[0]?.keys.length === MQTT_DISCOVERY_MAX_KEYS_PER_DEVICE,
+    `1,025 keys on one device must truncate it to 1,024; got truncated=${String(s?.truncated)} keys=${s?.devices[0]?.keys.length}`,
   );
 }
 

@@ -73,10 +73,10 @@ const WBLDC: MqttPayloadFormatDto = {
 /** The GOAT frame captured 2026-11-09, hex only. */
 const GOAT_HEX = "f2f01051ea070b0009000f0024000000" + "0f010301acff2a00" + "00".repeat(76);
 
-function renderPage(as: AuthUser): void {
+function renderPage(as: AuthUser, formats: MqttPayloadFormatDto[] = [BUILTIN, BCPL, WBLDC]): void {
   vi.spyOn(systemStatusApi, "fetchSystemStatus").mockResolvedValue(OPERATIONAL);
   vi.spyOn(copilotApi, "fetchCopilotStatus").mockResolvedValue({ available: false, configured: false });
-  vi.spyOn(api, "fetchMqttPayloadFormats").mockResolvedValue([BUILTIN, BCPL, WBLDC]);
+  vi.spyOn(api, "fetchMqttPayloadFormats").mockResolvedValue(formats);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -197,4 +197,40 @@ export async function anInUseDeleteListsTheRtus(): Promise<void> {
   await waitFor(() =>
     expect(within(dialog).getByText(/used by 1 RTU\(s\) and 0 draft\(s\).*BCPL_LAKWA_02 \(BCPL\)/)).toBeInTheDocument(),
   );
+}
+
+/** P7 — `F4.425`: a 1,024-reading `frames` format opens whole in the editor and goes to the test route whole. */
+export async function theLargestFormatOpensAndTests(): Promise<void> {
+  const user = userEvent.setup();
+  const large: MqttPayloadFormatDto = {
+    ...BUILTIN,
+    id: "00000000-0000-4000-8000-000000000004",
+    code: "invented-plant-frames",
+    name: "Invented plant",
+    builtin: false,
+    definition: {
+      kind: "declarative",
+      root: "frames",
+      frames: { name: ["TagName"], start: ["addrStart"] },
+      invalidNumbers: "null",
+      wordOrder: "big",
+      byteOrder: "big",
+      readings: Array.from({ length: 1024 }, (_, i) => ({
+        key: `signal_${i}`,
+        frame: "INVENTED_BLOCK",
+        start: 1001,
+        bit: { path: ["Data"], index: i >> 4, bit: i % 16 },
+      })),
+    },
+  };
+  const test = vi.spyOn(api, "testMqttPayloadFormat").mockResolvedValue({ ok: true, records: [{ deviceKey: "t", at: null, values: { signal_0: 1 } }] });
+  renderPage(admin, [BUILTIN, large]);
+  await user.click(within(await rowOf(large.code)).getByRole("button", { name: `Edit ${large.code}` }));
+  const dialog = await screen.findByRole("dialog", { name: "Edit payload format" });
+  await user.click(within(dialog).getByRole("button", { name: "Next" }));
+  await user.click(await within(dialog).findByLabelText("Sample message"));
+  await user.paste('[{"TagName":"INVENTED_BLOCK","addrStart":1001,"Data":[1,-nan]}]');
+  await user.click(within(dialog).getByRole("button", { name: "Decode sample" }));
+  expect(await within(dialog).findByText("signal_0 = 1")).toBeInTheDocument();
+  expect(test.mock.calls[0]?.[0].definition).toEqual(large.definition);
 }

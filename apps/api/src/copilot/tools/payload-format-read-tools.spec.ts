@@ -3,15 +3,16 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { expect, vi } from "vitest";
 
+import { mqttPayloadFormatDefinitionSchema } from "@bms/shared";
 import type { JwtPayload, MqttPayloadFormatDto } from "@bms/shared";
 
 import { MqttPayloadFormatsAdminService } from "../../admin/mqtt-payload-formats/mqtt-payload-formats.service";
 import type { ResolvedIdentity } from "../../auth/identity-resolver";
 import type { CopilotToolContext } from "../copilot-read-tools";
-import type { CopilotReadServices } from "./copilot-read-tool";
+import { COPILOT_TOOL_RESULT_BUDGET_CHARS, type CopilotReadServices } from "./copilot-read-tool";
 import { createCopilotReadTools } from "./copilot-read-tool-set";
 import { DECODE_PAYLOAD_SAMPLE_MAX, DECODE_PAYLOAD_SAMPLE_NOT_HEX } from "./decode-payload-sample.tool";
-import { COPILOT_PAYLOAD_FORMATS_ROLE_REFUSAL } from "./list-payload-formats.tool";
+import { COPILOT_PARTIAL_DEFINITION_NOTE, COPILOT_PAYLOAD_FORMATS_ROLE_REFUSAL } from "./list-payload-formats.tool";
 
 /**
  * `F4.334` PR 5 (ADR 0099 Amendment 17 decisions 2 and 3) — `list_payload_formats` and
@@ -354,4 +355,52 @@ export async function aHexSampleDecodesABinaryFormat(): Promise<void> {
 
   const refused = await tools.dispatch("decode_payload_sample", { ...args, sample: "f2f" }, ctx("organization_admin"));
   expect(refused).toEqual({ ok: false, error: COPILOT_PAYLOAD_FORMATS_ROLE_REFUSAL });
+}
+
+/** `F4.425` — the largest `frames` format, every name and value invented. */
+const LARGE_DEFINITION = {
+  kind: "declarative",
+  root: "frames",
+  frames: { name: ["TagName"], start: ["addrStart"] },
+  readings: Array.from({ length: 1024 }, (_, i) => ({ key: `noc_signal_number_${i}`, frame: "INVENTED_BLOCK", field: ["Data", i] })),
+};
+
+/**
+ * `F4.425` — a definition over the result budget comes back in part, never as an empty list that
+ * reads as "no such format": its head, its first readings, how many there are, and the warning
+ * that the part must not be proposed as the whole.
+ */
+export async function aLargeDefinitionComesBackInPart(): Promise<void> {
+  const row = { ...format("invented-plant-frames"), definition: LARGE_DEFINITION };
+  const out = await fake([format("thinkiot-envelope", true), row], { "invented-plant-frames": 1 }).tools.dispatch("list_payload_formats", { code: "invented-plant-frames" }, ADMIN);
+  if (!out.ok) throw new Error(out.error);
+  expect(out.result.truncated).toBe(true);
+  const items = out.result.items as Array<{ code: string; rtuCount: number; readingsTotal: number; note: string; readingsShown: unknown[]; definition: { frames: unknown } }>;
+  expect(items).toHaveLength(1);
+  const [item] = items;
+  expect(item).toMatchObject({ code: "invented-plant-frames", rtuCount: 1, readingsTotal: 1024, note: COPILOT_PARTIAL_DEFINITION_NOTE });
+  expect(item!.definition.frames).toEqual(LARGE_DEFINITION.frames);
+  // The part is not a definition: proposing it as one is refused, so it cannot delete the rest.
+  expect("readings" in (JSON.parse(JSON.stringify(item!.definition)) as object)).toBe(false);
+  expect(mqttPayloadFormatDefinitionSchema.safeParse(item!.definition).success).toBe(false);
+  const shown = item!.readingsShown;
+  expect(shown).toEqual(LARGE_DEFINITION.readings.slice(0, shown.length));
+  expect(shown.length).toBeGreaterThan(50);
+  expect(shown.length).toBeLessThan(1024);
+  expect(JSON.stringify(out.result).length).toBeLessThanOrEqual(COPILOT_TOOL_RESULT_BUDGET_CHARS);
+}
+
+/** `F4.425` — one record over the budget keeps its device key and its first values, never an empty decode. */
+export async function aLargeRecordComesBackInPart(): Promise<void> {
+  const sample = JSON.stringify([{ TagName: "INVENTED_BLOCK", Data: Array.from({ length: 1024 }, (_, i) => i) }]);
+  const out = await fake([]).tools.dispatch("decode_payload_sample", { definition: LARGE_DEFINITION, sample, topic: "INVENTED/data" }, ADMIN);
+  if (!out.ok) throw new Error(out.error);
+  expect(out.result).toMatchObject({ valid: true, decoded: true, truncated: true, valuesTotal: 1024 });
+  const records = out.result.records as Array<{ deviceKey: string; values: Record<string, unknown> }>;
+  expect(records.map((record) => record.deviceKey)).toEqual(["INVENTED/data"]);
+  const shown = Object.entries(records[0]!.values);
+  expect(shown.length).toBeGreaterThan(50);
+  expect(shown.length).toBeLessThan(1024);
+  expect(shown.every(([key, value]) => key === `noc_signal_number_${String(value)}`)).toBe(true);
+  expect(JSON.stringify(out.result).length).toBeLessThanOrEqual(COPILOT_TOOL_RESULT_BUDGET_CHARS);
 }

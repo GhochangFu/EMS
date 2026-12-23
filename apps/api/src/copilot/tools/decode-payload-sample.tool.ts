@@ -6,9 +6,9 @@ import {
 import type { TestMqttPayloadFormatResponse } from "@bms/shared";
 import { z, type ZodError, type ZodIssue } from "zod";
 
-import { scrubToolResult } from "../copilot-secret-scrub";
 import type { CopilotToolResult } from "../copilot-read-tools";
-import { COPILOT_TOOL_RESULT_BUDGET_CHARS, defineReadTool } from "./copilot-read-tool";
+import { defineReadTool } from "./copilot-read-tool";
+import { fitsToolResultBudget, largestPartThatFits } from "./fit-part";
 import { COPILOT_PAYLOAD_FORMATS_ROLE_REFUSAL } from "./list-payload-formats.tool";
 
 /** ADR 0099 Amendment 17 decision 3 (ruling Q3): the largest sample the tool takes, 16 KiB. */
@@ -70,7 +70,11 @@ export const decodePayloadSampleTool = defineReadTool({
   },
 });
 
-/** The decode as the model reads it, its records cut to the budget (`truncated` first). */
+/**
+ * The decode as the model reads it, its records cut to the budget (`truncated` first). `F4.425`: the
+ * first record is kept even when it alone is over the budget (a `frames` record holds up to 1,024
+ * readings): it carries its first values, and `valuesTotal` says how many it decoded.
+ */
 function fitDecode(response: TestMqttPayloadFormatResponse): CopilotToolResult {
   const records = [...response.records];
   let truncated = false;
@@ -82,10 +86,21 @@ function fitDecode(response: TestMqttPayloadFormatResponse): CopilotToolResult {
     records,
   });
   let result = assemble();
-  while (records.length > 0 && JSON.stringify(scrubToolResult(result)).length > COPILOT_TOOL_RESULT_BUDGET_CHARS) {
+  while (records.length > 1 && !fitsToolResultBudget(result)) {
     records.pop();
     truncated = true;
     result = assemble();
+  }
+  const [first] = records;
+  if (first !== undefined && !fitsToolResultBudget(result)) {
+    const values = Object.entries(first.values);
+    const build = (count: number): Record<string, unknown> => ({
+      ...assemble(),
+      truncated: true,
+      valuesTotal: values.length,
+      records: [{ ...first, values: Object.fromEntries(values.slice(0, count)) }],
+    });
+    result = build(largestPartThatFits(values.length, build));
   }
   return { ok: true, result, organizationIds: [] };
 }

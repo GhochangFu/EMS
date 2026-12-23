@@ -29,6 +29,7 @@ describe("F3.24b — the discovery contracts (ADR 0103)", () => {
   it("refuses a 256-character device topic", () => S.theDeviceRefusesA256CharTopic());
   it("refuses a 129-character devId", () => S.theDeviceRefusesA129CharDevId());
   it("accepts a 255-character topic and a 128-character devId", () => S.theDeviceAccepts255And128());
+  it("holds 1,024 keys on one device (F4.425)", () => S.aDeviceHolds1024Keys());
   it("caps total keys per job at 5,000", () => S.theTotalKeysCapIs5000());
   it("parses the stored shape with queuedAt and counters", () => S.theStoredSchemaParsesQueuedAtAndCounters());
   it("requires queuedAt on the stored shape", () => S.theStoredSchemaRequiresQueuedAt());

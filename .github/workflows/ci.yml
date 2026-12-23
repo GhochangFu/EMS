@@ -238,7 +238,13 @@ jobs:
       # nest build excludes **/*.test.ts, so without this the API test wrappers
       # would be typechecked by nothing. (apps/web covers its own via
       # `tsc --noEmit`.)
+      #
+      # The heap is raised because the api project needs about 2.3 GB, more than
+      # Node's default on this runner: measured on `main` and on `F4.425` alike,
+      # both abort with "heap out of memory" at 2 GB and pass at 4 GB.
       - name: Typecheck test files
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm typecheck:tests
 
       # No workflow built any image until now, so `apps/ingest/Dockerfile` was

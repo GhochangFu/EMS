@@ -21,9 +21,11 @@ afterEach(() => {
 
 /** Vitest entry point — assertions live in the sibling `.spec` (ADR 0014). */
 describe("F4.341 / F4.346 the sidebar and rail shells (ADR 0118 decision 6, Amendment 3)", () => {
+  // Renders every design system for every role and scope: 1.5 s alone, but it took 5,031 ms under
+  // CI's coverage run, past the default 5 s.
   it("SH1 every design system lists the nexus-soft sidebar's items in its order, per role and scope", () => {
     theOtherShellsListTheSidebarsItemsInOrder(cleanup);
-  });
+  }, 20_000);
 
   it.each(["nexus-soft", "enterprise-flat", "swiss-grid", "bento-ops", "control-room-dark"] as const)(
     "S2/I2 %s at 1440 px: every item is a link with its icon in one vertical Modules nav, with no sideways scroller",
