@@ -123,10 +123,14 @@ export const LIVE_ASSETS_CTE_SQL = liveAssetsCteSql();
  * `scopeAssetIdsSql` is the caller's own subquery returning `asset_id`s (never request input,
  * §4.4). Join it `LEFT JOIN asset_windows aw ON aw.asset_id = <asset>` and read
  * `COALESCE(aw.window_seconds, ${FRESHNESS_FLOOR_SECONDS})`.
+ *
+ * `MATERIALIZED` (`F4.426`): a CTE referenced once is inlined, and a caller whose member rows the
+ * planner underestimates then re-runs the 24-hour `learned` read once per member (146 times on a
+ * 7-tab site page).
  */
 export function assetWindowsCteSql(scopeAssetIdsSql: string): string {
   return `${learnedIntervalsCteSql(scopeAssetIdsSql)},
-asset_windows AS (
+asset_windows AS MATERIALIZED (
   SELECT a.id AS asset_id, ${ASSET_WINDOW_SECONDS_SQL} AS window_seconds
   FROM bms.assets a
   LEFT JOIN bms.rtus r ON r.id = a.rtu_id

@@ -47,21 +47,48 @@ const CHUNK_RELATION = /^_hyper_\d+_\d+_chunk$/;
 
 type PlanNode = {
   readonly "Relation Name"?: string;
+  readonly "CTE Name"?: string;
   readonly "Chunks excluded during startup"?: number;
   readonly Plans?: readonly PlanNode[];
 };
+
+/** One row of `EXPLAIN (FORMAT JSON)`. */
+export type ExplainRow = { readonly "QUERY PLAN": readonly { readonly Plan: PlanNode }[] };
+
+function planRoot(row: ExplainRow | undefined): PlanNode {
+  const root = row?.["QUERY PLAN"][0]?.Plan;
+  if (!root) throw new Error("EXPLAIN returned no plan");
+  return root;
+}
+
+/** What a plan scans, by name, one entry per scan node (`F4.426`). */
+export interface PlanScans {
+  /** Every table scan's relation name; a table two sub-plans scan is listed twice. */
+  readonly relations: readonly string[];
+  /** The CTEs scanned as CTEs. An inlined CTE never appears here. */
+  readonly ctes: readonly string[];
+}
+
+/** The scans in one `EXPLAIN (FORMAT JSON)` row. */
+export function planScans(row: ExplainRow | undefined): PlanScans {
+  const relations: string[] = [];
+  const ctes: string[] = [];
+  const walk = (node: PlanNode): void => {
+    if (node["Relation Name"] !== undefined) relations.push(node["Relation Name"]);
+    if (node["CTE Name"] !== undefined) ctes.push(node["CTE Name"]);
+    for (const child of node.Plans ?? []) walk(child);
+  };
+  walk(planRoot(row));
+  return { relations, ctes };
+}
 
 /** `EXPLAIN (FORMAT JSON)` — no `ANALYZE` — of `statement` with its recorded parameters. */
 export async function planShape(
   client: Pick<pg.PoolClient, "query">,
   statement: Recorded,
 ): Promise<PlanShape> {
-  const result = await client.query<{ "QUERY PLAN": readonly { Plan: PlanNode }[] }>(
-    `EXPLAIN (FORMAT JSON) ${statement.text}`,
-    [...statement.params],
-  );
-  const root = result.rows[0]?.["QUERY PLAN"][0]?.Plan;
-  if (!root) throw new Error("EXPLAIN returned no plan");
+  const result = await client.query<ExplainRow>(`EXPLAIN (FORMAT JSON) ${statement.text}`, [...statement.params]);
+  const root = planRoot(result.rows[0]);
   const relations = new Set<string>();
   let excludedAtStartup = 0;
   const walk = (node: PlanNode): void => {

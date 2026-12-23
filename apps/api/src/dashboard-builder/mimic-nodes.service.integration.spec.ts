@@ -16,6 +16,7 @@ import {
 
 import type { AccessControlService } from "../auth/access-control.service";
 import { countingClient } from "../control-room/generated-site-view.integration.spec";
+import { planScans, recordingClient, type ExplainRow } from "../testing/plan-shape";
 import { MimicNodesService } from "./mimic-nodes.service";
 
 /**
@@ -470,7 +471,7 @@ export async function assertAssignedNodeWithoutAlarmHasNoTopAlarm(client: pg.Poo
 
 /**
  * A5 — an open `critical` alarm stamped with ANOTHER organization but the wtp asset's id, and
- * newer than the wtp's own, is never the top alarm: the lateral names `organization_id = $2`.
+ * newer than the wtp's own, is never the top alarm: `open_alarms` names `organization_id = $2`.
  * (`bms.alarms` has a single-column asset FK, so the cross-tenant row is constructible.)
  */
 export async function assertForeignOrganizationAlarmIsNeverTop(client: pg.PoolClient): Promise<void> {
@@ -505,6 +506,78 @@ export async function assertTopAlarmCarriesTheVocabularyToneAndLabel(client: pg.
   const dto = await readTrain(client, train);
   const top = nodeOf(dto, "wtp").topAlarm;
   expect([top?.severity, top?.tone, top?.label]).toEqual(["f332b_sev_high", "warning", "F3.32b High pressure"]);
+}
+
+/**
+ * A7 — `F4.426`: the count and the top alarm come from one grouped read. Beside the fixture's open
+ * `critical` (an hour old): a newer `warning`, and two `critical` alarms with one `raised_at`. All
+ * four count, and the top alarm is the newest `critical` with the lowest id (the ids are given, and
+ * the higher one is inserted first).
+ */
+export async function assertOneReadCountsAllAndBreaksTiesById(client: pg.PoolClient): Promise<void> {
+  const train = await seedTrain(client);
+  const [low, high] = [randomUUID(), randomUUID()].sort();
+  await client.query(
+    `INSERT INTO bms.alarms (id, organization_id, asset_id, severity, message, raised_at, cleared_at)
+     VALUES ($3, $1, $2, 'critical', 'F4.426 higher id', now() - interval '1 minute', NULL),
+            ($4, $1, $2, 'critical', 'F4.426 lower id', now() - interval '1 minute', NULL),
+            (gen_random_uuid(), $1, $2, 'warning', 'F4.426 newest warning', now(), NULL)`,
+    [train.organizationId, train.wtpId, high, low],
+  );
+  const node = nodeOf(await readTrain(client, train), "wtp");
+  expect([node.activeAlarms, node.topAlarm?.message]).toEqual([4, "F4.426 lower id"]);
+}
+
+/** A8 — `F4.426`: another organization's open alarm on the wtp asset is not counted. */
+export async function assertForeignOrganizationAlarmIsNotCounted(client: pg.PoolClient): Promise<void> {
+  const train = await seedTrain(client);
+  const foreign = await seedSite(client);
+  await client.query(
+    `INSERT INTO bms.alarms (organization_id, asset_id, severity, message, raised_at, cleared_at)
+     VALUES ($1, $2, 'critical', 'F4.426 foreign alarm', now(), NULL)`,
+    [foreign.organizationId, train.wtpId],
+  );
+  expect(nodeOf(await readTrain(client, train), "wtp").activeAlarms).toBe(1);
+}
+
+/** A9 — `F4.426` (plan D2): a suppressed open alarm still counts and is still the top alarm here. */
+export async function assertSuppressedAlarmStillCounts(client: pg.PoolClient): Promise<void> {
+  const train = await seedTrain(client);
+  const win = await one<{ id: string }>(
+    client,
+    `INSERT INTO bms.maintenance_windows (organization_id, reason, starts_at, ends_at, created_by)
+     SELECT $1, 'F4.426', now(), now() + interval '1 hour', u.id FROM bms.users u ORDER BY u.id LIMIT 1 RETURNING id`,
+    [train.organizationId],
+    "the maintenance window (bms.users is empty: run pnpm db:seed)",
+  );
+  await client.query(
+    "UPDATE bms.alarms SET suppressed_at = now(), suppressed_by_window_id = $2 WHERE asset_id = $1 AND cleared_at IS NULL",
+    [train.wtpId, win.id],
+  );
+  const node = nodeOf(await readTrain(client, train), "wtp");
+  expect([node.activeAlarms, node.topAlarm?.message]).toEqual([1, OPEN_ALARM_MESSAGE]);
+}
+
+/** The scans of the members statement, exactly as `read()` issued it. */
+async function memberScans(client: pg.PoolClient): Promise<ReturnType<typeof planScans>> {
+  const train = await seedTrain(client);
+  const rec = recordingClient(client);
+  await readService(rec.pool).read(train.organizationId, train.dashboardId, null, await txNowMs(client));
+  const found = rec.statements.filter((statement) => /asset_windows/.test(statement.text));
+  expect(found, "one members statement").toHaveLength(1);
+  const members = found[0]!;
+  const plan = await client.query<ExplainRow>(`EXPLAIN (FORMAT JSON) ${members.text}`, [...members.params]);
+  return planScans(plan.rows[0]);
+}
+
+/** P1 — `F4.426`: `asset_windows` is computed once, not inlined into the per-member join. */
+export async function assertAssetWindowsAreComputedOnce(client: pg.PoolClient): Promise<void> {
+  expect((await memberScans(client)).ctes).toContain("asset_windows");
+}
+
+/** P2 — `F4.426`: the members statement scans `bms.alarms` once, whatever the member count. */
+export async function assertMembersScanAlarmsOnce(client: pg.PoolClient): Promise<void> {
+  expect((await memberScans(client)).relations.filter((name) => name === "alarms")).toEqual(["alarms"]);
 }
 
 // ---------------------------------------------------------------- forUser() cases

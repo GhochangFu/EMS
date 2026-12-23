@@ -91,7 +91,8 @@ import {
  *    roled units name, the first readable member by asset code, how many readable
  *    members carry the role, and the shown asset's open-alarm count (`cleared_at IS NULL`,
  *    ADR 0057 decision 1). `F3.32b` (ADR 0079 Amendment 2 item 3) folds the shown asset's most
- *    severe open alarm into the same statement as a lateral: `bms.alarm_severities.rank DESC`
+ *    severe open alarm into the same statement, since `F4.426` from one grouped read
+ *    (`open_alarms`) that also gives the count: `bms.alarm_severities.rank DESC`
  *    (a higher rank is more severe, ADR 0032), then `raised_at DESC`, then `id` so a tie is
  *    stable. The same join answers the severity's `tone` and `label`, so the widget draws a
  *    level from its vocabulary row, never from a list of codes (ADR 0032 decision 9). Its
@@ -305,7 +306,20 @@ export class MimicNodesService {
         -- statement so the read keeps its statement count.
         WITH ${assetWindowsCteSql(
           "SELECT wm.asset_id FROM bms.asset_group_members wm WHERE wm.asset_group_id = ANY($1::uuid[])",
-        )}
+        )},
+        -- F4.426: the organization's open alarms, read once and folded to one row per asset (its
+        -- count and its top alarm). A sub-select per member scanned bms.alarms per member.
+        open_alarms AS MATERIALIZED (
+          SELECT DISTINCT ON (al.asset_id)
+            al.asset_id,
+            (count(*) OVER (PARTITION BY al.asset_id))::int AS active_alarms,
+            al.severity, s.tone, s.label, al.message, al.raised_at, s.rank
+          FROM bms.alarms al
+          INNER JOIN bms.alarm_severities s ON s.code = al.severity
+          WHERE al.organization_id = $2
+            AND al.cleared_at IS NULL
+          ORDER BY al.asset_id, s.rank DESC, al.raised_at DESC, al.id ASC
+        )
         SELECT
           m.asset_group_id,
           m.role,
@@ -318,13 +332,7 @@ export class MimicNodesService {
           m.domain,
           m.member_count,
           COALESCE(aw.window_seconds, ${FRESHNESS_FLOOR_SECONDS})::int AS freshness_window_seconds,
-          (
-            SELECT count(*)::int
-            FROM bms.alarms al
-            WHERE al.asset_id = m.asset_id
-              AND al.organization_id = $2
-              AND al.cleared_at IS NULL
-          ) AS active_alarms,
+          COALESCE(ta.active_alarms, 0) AS active_alarms,
           ta.severity AS top_alarm_severity,
           ta.tone AS top_alarm_tone,
           ta.label AS top_alarm_label,
@@ -355,16 +363,7 @@ export class MimicNodesService {
             AND ($4::uuid[] IS NULL OR a.id = ANY($4::uuid[]))
         ) m
         LEFT JOIN asset_windows aw ON aw.asset_id = m.asset_id
-        LEFT JOIN LATERAL (
-          SELECT al.severity, s.tone, s.label, al.message, al.raised_at, s.rank
-          FROM bms.alarms al
-          INNER JOIN bms.alarm_severities s ON s.code = al.severity
-          WHERE al.asset_id = m.asset_id
-            AND al.organization_id = $2
-            AND al.cleared_at IS NULL
-          ORDER BY s.rank DESC, al.raised_at DESC, al.id ASC
-          LIMIT 1
-        ) ta ON true
+        LEFT JOIN open_alarms ta ON ta.asset_id = m.asset_id
         WHERE m.rn = 1 OR (m.rn <= $6 AND m.role = ANY($5::text[]))
         ORDER BY m.asset_group_id, m.role, m.rn
         `,
