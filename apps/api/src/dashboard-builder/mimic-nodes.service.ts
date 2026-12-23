@@ -18,6 +18,7 @@ import {
 } from "@bms/shared";
 
 import { AccessControlService } from "../auth/access-control.service";
+import { classicOf } from "../mimic-layouts/mimic-classic-stored";
 import { orgSymbolsOf, type OrgSymbolRow } from "../mimic-layouts/mimic-org-symbols";
 // A namespace import, so the window constant's name appears in this file once: at the one
 // place it is interpolated (`tests/f3.32-mimic-widget.test.ts` counts it in the raw text).
@@ -45,6 +46,7 @@ import {
   type StateMapRow,
   type WidgetRow,
 } from "./mimic-nodes.pure";
+import { readClassicLive } from "./mimic-classic-live";
 
 /**
  * `F3.32` / ADR 0079 — `GET /api/v1/dashboards/:id/mimic-nodes` (plan D1, U2): every `mimic`
@@ -298,6 +300,7 @@ export class MimicNodesService {
     /** `F4.307` (plan C4): per shown asset, the keys a unit lists for it, by key. */
     const listedByAsset = new Map<string, Map<string, GeneratedSitePointDto>>();
     let stateMaps: PointKeyStateMapDto[] = [];
+    let classicLive: Awaited<ReturnType<typeof readClassicLive>> | undefined;
 
     if (groupIds.length > 0 && (readableAssetIds === null || readableAssetIds.length > 0)) {
       const memberRows = await this.pool.query<MemberRow>(
@@ -377,6 +380,10 @@ export class MimicNodesService {
 
       const shownIds = [...new Set(memberRows.rows.map((member) => member.asset_id))];
       const listed = listedPairs(widgets, nodesOf, members);
+      // `F4.427` (ADR 0145): only when a layout read here carries a classic drawing.
+      if ([...layouts.values()].some((layout) => layout.classic !== undefined)) {
+        classicLive = await readClassicLive(this.pool, organizationId, shownIds, listed.pointKeys);
+      }
       if (shownIds.length > 0) {
         const pointRows = await this.pool.query<PointRow>(
           `
@@ -531,6 +538,7 @@ export class MimicNodesService {
           activeAlarms: Number(row.active_alarms),
           topAlarm: topAlarmOf(row),
           statePoints,
+          ...classicLive?.get(row.asset_id),
         };
       };
       const shown = memberOf(first);
@@ -545,6 +553,7 @@ export class MimicNodesService {
           topAlarm: shown.topAlarm,
           statePoints: shown.statePoints,
           members: [],
+          ...classicLive?.get(first.asset_id),
         };
       }
       const fanned = rows.map(memberOf);
@@ -600,6 +609,8 @@ export class MimicNodesService {
     const nodeRows = await this.pool.query<LayoutNodeRow>(
       `
       SELECT l.id AS layout_id, l.name, l.canvas_w, l.canvas_h,
+             -- F4.427: the drawing on the layout's first row only, never once per node.
+             CASE WHEN row_number() OVER (PARTITION BY l.id ORDER BY n.z, n.y, n.x, n.key) = 1 THEN l.classic END AS classic,
              n.key, n.kind, n.symbol, n.org_symbol_key, n.label, n.role_code, n.tone, n.x, n.y, n.w, n.h, n.z,
              n.fan_out, n.is_source, n.is_switching,
              (SELECT coalesce(array_agg(np.point_key ORDER BY np.ord), '{}')
@@ -626,6 +637,8 @@ export class MimicNodesService {
           pipes: [],
           orgSymbols: [],
         };
+        const classic = classicOf(row.classic, row.layout_id, (message) => this.logger.warn(message));
+        if (classic !== undefined) layout.classic = classic;
         layouts.set(row.layout_id, layout);
       }
       const node = layoutNodeOf(row);

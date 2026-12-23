@@ -64,6 +64,7 @@ export * from "./location-type-writes";
 export * from "./mapping-sheet";
 export * from "./metric-catalog-values";
 export * from "./mimic";
+export * from "./mimic-classic";
 export * from "./mimic-config";
 export * from "./mimic-layouts";
 export * from "./mimic-shapes";

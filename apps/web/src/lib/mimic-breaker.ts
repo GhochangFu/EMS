@@ -8,6 +8,7 @@ import {
   type GeneratedSitePointDto,
   type MimicNodeAlarmDto,
   type MimicNodeDto,
+  type MimicOpenAlarm,
   type PointKeyStateMapDto,
   type SwitchState,
 } from "@bms/shared";
@@ -38,6 +39,9 @@ export type MimicMember = {
   readonly statePoints: readonly GeneratedSitePointDto[];
   readonly activeAlarms: number;
   readonly topAlarm: MimicNodeAlarmDto | null;
+  /** `F4.427`: answered for a classic drawing only. */
+  readonly openAlarms?: readonly MimicOpenAlarm[];
+  readonly boundPoints?: readonly string[];
 };
 
 /** A member with its derived switch state. */
@@ -56,7 +60,7 @@ export function membersOf(node: MimicNodeDto | undefined): readonly MimicMember[
   }
   return node.asset === null
     ? []
-    : [{ asset: node.asset, statePoints: node.statePoints, activeAlarms: node.activeAlarms, topAlarm: node.topAlarm }];
+    : [{ asset: node.asset, statePoints: node.statePoints, activeAlarms: node.activeAlarms, topAlarm: node.topAlarm, openAlarms: node.openAlarms, boundPoints: node.boundPoints }];
 }
 
 /**

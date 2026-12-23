@@ -18,7 +18,8 @@
  * `series-*` roles (ADR 0078 Amendment 4). Roles 50–52 (ADR 0078 Amendment 5, ADR 0110, F4.310):
  * `ok` and `ok-strong` carry the "OK / normal / energised" state and stay fixed in every colour
  * profile; `accent-on-chrome` is the brand colour on the dark chrome. Each copies `accent` /
- * `accent-strong` exactly, so no pixel moves.
+ * `accent-strong` exactly, so no pixel moves. Roles 53–65 (`scada-*`, ADR 0145, F4.427)
+ * are the classic mimic's fixed colours: a customer legend, so no colour profile moves them.
  */
 :root {
   color-scheme: light;
@@ -75,6 +76,19 @@
   --ok: 0 166 81; /* #00A651 */
   --ok-strong: 0 124 60; /* #007C3C */
   --accent-on-chrome: 0 166 81; /* #00A651 */
+  --scada-run: 214 40 40; /* #D62828 */
+  --scada-stop: 0 130 57; /* #008239 */
+  --scada-trip: 250 204 21; /* #FACC15 */
+  --scada-motor: 45 105 190; /* #2D69BE */
+  --scada-unknown: 160 168 180; /* #A0A8B4 */
+  --scada-process: 0 150 64; /* #009640 */
+  --scada-process-deep: 0 92 46; /* #005C2E */
+  --scada-chlorine: 230 184 0; /* #E6B800 */
+  --scada-sludge: 178 48 34; /* #B23022 */
+  --scada-decant: 84 176 230; /* #54B0E6 */
+  --scada-water: 72 205 214; /* #48CDD6 */
+  --scada-liquor: 134 188 96; /* #86BC60 */
+  --scada-plate: 0 118 122; /* #00767A */
 }
 
 :root[data-theme="dark"] {
@@ -132,6 +146,19 @@
   --ok: 61 205 88; /* #3DCD58 */
   --ok-strong: 101 215 122; /* #65D77A */
   --accent-on-chrome: 61 205 88; /* #3DCD58 */
+  --scada-run: 214 40 40; /* #D62828 */
+  --scada-stop: 0 130 57; /* #008239 */
+  --scada-trip: 250 204 21; /* #FACC15 */
+  --scada-motor: 45 105 190; /* #2D69BE */
+  --scada-unknown: 160 168 180; /* #A0A8B4 */
+  --scada-process: 52 190 104; /* #34BE68 */
+  --scada-process-deep: 20 140 78; /* #148C4E */
+  --scada-chlorine: 240 200 40; /* #F0C828 */
+  --scada-sludge: 226 98 82; /* #E26252 */
+  --scada-decant: 58 122 176; /* #3A7AB0 */
+  --scada-water: 36 140 152; /* #248C98 */
+  --scada-liquor: 84 132 58; /* #54843A */
+  --scada-plate: 0 118 122; /* #00767A */
 }
 
 

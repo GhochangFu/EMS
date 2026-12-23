@@ -96,6 +96,8 @@ const ACCENT_FILL_FILES: Record<string, number> = {
   "apps/web/src/components/dashboards/trend-strip-wizard.tsx": 2,
   "apps/web/src/components/energy/site-ranking-table.tsx": 1,
   "apps/web/src/components/maintenance-schedules-panel.tsx": 4,
+  // `F4.427` (ADR 0145): the pressed Draw pipe toggle.
+  "apps/web/src/components/mimic-editor/classic-palette.tsx": 1,
   "apps/web/src/components/mimic-editor/palette.tsx": 1,
   "apps/web/src/components/onboarding/draft-drawer.tsx": 1,
   "apps/web/src/components/reports-panel.tsx": 1,

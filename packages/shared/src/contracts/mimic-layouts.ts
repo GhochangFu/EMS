@@ -7,6 +7,7 @@ import { MDI_SYMBOL_KEYS } from "../mimic-symbol-libraries/mdi.generated";
 import { QET_SYMBOL_KEYS } from "../mimic-symbol-libraries/qet.generated";
 import { TABLER_SYMBOL_KEYS } from "../mimic-symbol-libraries/tabler.generated";
 import { WMPID_SYMBOL_KEYS } from "../mimic-symbol-libraries/wmpid.generated";
+import { mimicClassicDrawingSchema } from "./mimic-classic";
 import { mimicShapeSchema } from "./mimic-shapes";
 import {
   MAX_MIMIC_SYMBOL_SHAPES,
@@ -236,6 +237,8 @@ export const mimicLayoutGeometrySchema = z.object({
   pipes: z.array(mimicLayoutPipeSchema),
   /** The organization symbols the units draw (`F3.32f` slice 3); `[]` when none. */
   orgSymbols: z.array(mimicOrgSymbolDtoSchema),
+  /** `F4.427` (ADR 0145): the classic drawing, absent when the layout draws unit cards. */
+  classic: mimicClassicDrawingSchema.optional(),
 });
 
 /** One row of `GET /api/v1/mimic-layouts`. `unitCount` counts `kind = 'unit'` nodes. */
@@ -265,6 +268,10 @@ export const mimicLayoutDtoSchema = z.object({
   nodes: z.array(mimicLayoutNodeSchema),
   pipes: z.array(mimicLayoutPipeSchema),
   orgSymbols: z.array(mimicOrgSymbolDtoSchema),
+  /** `F4.427` (ADR 0145): absent when the layout draws unit cards. */
+  classic: mimicClassicDrawingSchema.optional(),
+  /** `F4.427`: a drawing is stored and this version cannot read it. A save must replace or clear it. */
+  classicUnreadable: z.literal(true).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

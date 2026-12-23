@@ -7,7 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from "@nestjs/common";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
@@ -47,12 +47,14 @@ import {
   isOrgSymbolKey,
   libraryOfSymbol,
 } from "@bms/shared";
+import { mimicClassicPointKeys } from "@bms/shared";
 
 import { MasterDataAuditService } from "../admin/master-data-audit.service";
 import { AccessControlService } from "../auth/access-control.service";
 import { FLEET_DRIZZLE, TENANT_DRIZZLE } from "../database/database.tokens";
 import { withTenant } from "../database/tenant-context";
 import type { BmsTx } from "../database/tenant-context";
+import { classicOf } from "./mimic-classic-stored";
 import { KNOWN_LIBRARY_CODES, splitLibraryCodes } from "./mimic-library-codes";
 import { orgSymbolsOf } from "./mimic-org-symbols";
 
@@ -87,6 +89,14 @@ const UNKNOWN_SYMBOL_MESSAGE = "Unknown mimic symbol";
  * answer the same sentence, and neither is echoed.
  */
 export const UNKNOWN_POINT_KEY_MESSAGE = "Unknown point key";
+
+/** `F4.427` — a replace that names no `classic` over a stored drawing the contract refuses. */
+export const CLASSIC_UNREADABLE_MESSAGE =
+  "This layout's stored classic drawing cannot be read, so this save cannot check the units it reads. Send `classic` as null to remove it.";
+
+/** `F4.427` — a replace that names no `classic` but drops a unit the stored drawing reads. */
+export const CLASSIC_UNIT_REMOVED_MESSAGE =
+  "This layout has a classic drawing that reads a unit this save removes. Change the drawing in the layout editor first.";
 
 /** The roles that may draw, besides `admin` (ADR 0081 decision 3). */
 const AUTHOR_ROLES = new Set(["admin", "organization_admin"]);
@@ -137,8 +147,10 @@ export class MimicLayoutsService {
     if (orgIds !== null && orgIds.length === 0) {
       return { items: [] };
     }
+    // `F4.427`: every column but the drawing, which a list row does not answer.
+    const { classic: _classic, ...listed } = getTableColumns(mimicLayouts);
     const rows = await this.fleetDb
-      .select()
+      .select(listed)
       .from(mimicLayouts)
       .where(orgIds === null ? undefined : inArray(mimicLayouts.organizationId, orgIds))
       .orderBy(asc(mimicLayouts.name), asc(mimicLayouts.slug), asc(mimicLayouts.id));
@@ -200,6 +212,7 @@ export class MimicLayoutsService {
           canvasW: body.canvasW,
           canvasH: body.canvasH,
           symbolLibraries: body.symbolLibraries,
+          classic: body.classic ?? null,
           createdBy: author,
         })
         .returning();
@@ -232,6 +245,8 @@ export class MimicLayoutsService {
           canvasW: body.canvasW,
           canvasH: body.canvasH,
           symbolLibraries: body.symbolLibraries,
+          // `F4.427`: absent keeps the stored drawing (Drizzle skips `undefined`), `null` clears it.
+          classic: body.classic,
           version: sql`${mimicLayouts.version} + 1`,
           updatedAt: new Date(),
         })
@@ -256,7 +271,7 @@ export class MimicLayoutsService {
    */
   private async assertReplaceLive(
     existing: LayoutRow,
-    body: Pick<PutMimicLayoutBody, "symbolLibraries" | "nodes">,
+    body: Pick<PutMimicLayoutBody, "symbolLibraries" | "nodes" | "classic">,
   ): Promise<void> {
     await this.assertLibrariesLive(body.symbolLibraries, new Set(existing.symbolLibraries), existing.organizationId);
     const stored = await this.fleetDb
@@ -284,6 +299,15 @@ export class MimicLayoutsService {
         ),
       );
     await this.assertPointKeysLive(body.nodes, new Set(listed.map((row) => row.pointKey)));
+    // `F4.427`: a body with no `classic` keeps the stored drawing, so it must keep the units it reads.
+    const kept = body.classic === undefined ? classicOf(existing.classic, existing.id, (message) => this.logger.warn(message)) : undefined;
+    if (body.classic === undefined && existing.classic != null && kept === undefined) {
+      throw new BadRequestException(CLASSIC_UNREADABLE_MESSAGE);
+    }
+    const units = new Set(body.nodes.flatMap((node) => (node.kind === "unit" ? [node.key] : [])));
+    if (kept !== undefined && [...mimicClassicPointKeys(kept).keys()].some((unit) => !units.has(unit))) {
+      throw new BadRequestException(CLASSIC_UNIT_REMOVED_MESSAGE);
+    }
   }
 
   /**
@@ -583,7 +607,7 @@ export class MimicLayoutsService {
    * code is dropped with a warning rather than cast through, so one bad row no longer fails the
    * whole list at the contract parse; the write path already refuses one.
    */
-  private readLibraries(layout: LayoutRow, orgLibraries: ReadonlySet<string> = new Set()): MimicSymbolLibrarySelection[] {
+  private readLibraries(layout: Omit<LayoutRow, "classic">, orgLibraries: ReadonlySet<string> = new Set()): MimicSymbolLibrarySelection[] {
     const known = orgLibraries.size === 0 ? KNOWN_LIBRARY_CODES : new Set([...KNOWN_LIBRARY_CODES, ...orgLibraries]);
     const { kept, dropped } = splitLibraryCodes(layout.symbolLibraries, known);
     if (dropped.length > 0) {
@@ -672,7 +696,7 @@ export class MimicLayoutsService {
   private async writeGraph(
     tx: BmsTx,
     layout: LayoutRow,
-    body: Pick<CreateMimicLayoutBody, "nodes" | "pipes">,
+    body: Pick<CreateMimicLayoutBody, "nodes" | "pipes" | "classic">,
   ): Promise<void> {
     if (body.nodes.length === 0) return;
     const inserted = await tx
@@ -731,7 +755,7 @@ export class MimicLayoutsService {
     jwt: JwtPayload,
     layout: LayoutRow,
     verb: "create" | "replace",
-    body: Pick<CreateMimicLayoutBody, "nodes" | "pipes">,
+    body: Pick<CreateMimicLayoutBody, "nodes" | "pipes" | "classic">,
   ): Promise<void> {
     await this.audit.write(
       {
@@ -748,6 +772,8 @@ export class MimicLayoutsService {
           pipes: body.pipes.length,
           // `F4.307`: how many units list points — a count, never the codes.
           listedUnits: body.nodes.filter((node) => (node.pointKeys ?? []).length > 0).length,
+          // `F4.427`: only when the save says something about the classic drawing; `null` cleared it.
+          ...(body.classic === undefined ? {} : { classicItems: body.classic?.items.length ?? null }),
         },
       },
       tx,
@@ -793,6 +819,7 @@ export class MimicLayoutsService {
     }
     const orgLibraries = await this.orgLibraryKeysOf(db, [layout.organizationId]);
     const orgSymbols = await this.readOrgSymbols(db, layout);
+    const classic = classicOf(layout.classic, layout.id, (message) => this.logger.warn(message));
     return {
       id: layout.id,
       organizationId: layout.organizationId,
@@ -824,6 +851,7 @@ export class MimicLayoutsService {
       ),
       pipes: pipes.map((pipe): MimicLayoutPipeDto => ({ fromKey: pipe.fromKey, toKey: pipe.toKey })),
       orgSymbols,
+      ...(classic !== undefined ? { classic } : layout.classic == null ? {} : { classicUnreadable: true as const }),
       createdAt: layout.createdAt.toISOString(),
       updatedAt: layout.updatedAt.toISOString(),
     };

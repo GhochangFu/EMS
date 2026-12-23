@@ -144,6 +144,20 @@ export default {
       "series-6": "rgb(var(--series-6) / <alpha-value>)",
       "series-7": "rgb(var(--series-7) / <alpha-value>)",
       "series-8": "rgb(var(--series-8) / <alpha-value>)",
+      // F4.427 (ADR 0145): the classic mimic's fixed colours.
+      "scada-run": "rgb(var(--scada-run) / <alpha-value>)",
+      "scada-stop": "rgb(var(--scada-stop) / <alpha-value>)",
+      "scada-trip": "rgb(var(--scada-trip) / <alpha-value>)",
+      "scada-motor": "rgb(var(--scada-motor) / <alpha-value>)",
+      "scada-unknown": "rgb(var(--scada-unknown) / <alpha-value>)",
+      "scada-process": "rgb(var(--scada-process) / <alpha-value>)",
+      "scada-process-deep": "rgb(var(--scada-process-deep) / <alpha-value>)",
+      "scada-chlorine": "rgb(var(--scada-chlorine) / <alpha-value>)",
+      "scada-sludge": "rgb(var(--scada-sludge) / <alpha-value>)",
+      "scada-decant": "rgb(var(--scada-decant) / <alpha-value>)",
+      "scada-water": "rgb(var(--scada-water) / <alpha-value>)",
+      "scada-liquor": "rgb(var(--scada-liquor) / <alpha-value>)",
+      "scada-plate": "rgb(var(--scada-plate) / <alpha-value>)",
     },
     extend: {
       fontWeight: {

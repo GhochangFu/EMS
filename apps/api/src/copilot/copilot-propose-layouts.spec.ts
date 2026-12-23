@@ -10,6 +10,7 @@ import { bodyHash } from "./body-hash";
 import {
   type CopilotProposeServices,
   PROPOSE_LAYOUT_ROLES_MISSING,
+  PROPOSE_LAYOUT_CLASSIC_ERROR,
   PROPOSE_LAYOUT_ROLES_MISSING_ADMIN,
   PROPOSE_LAYOUT_UNAVAILABLE_ERROR,
 } from "./copilot-propose-tools";
@@ -207,6 +208,15 @@ export async function aReplaceKeepingARetiredRoleRethrowsADatabaseError(): Promi
   // `runToolCall` turns a thrown dispatch into its generic failure: proof the error was thrown, not mapped.
   const outcome = await h.call("propose_mimicLayout_replace", { id: LAYOUT_ID, body: REPLACE_LAYOUT });
   expect(outcome).toMatchObject({ ok: false, error: "The tool failed. Try again or continue without it." });
+  expect(h.stored).toEqual([]);
+}
+
+/** `F4.427`: the assistant cannot see a classic drawing, so a card that clears one is refused. */
+export async function aLayoutThatClearsADrawingIsRefused(): Promise<void> {
+  const { layouts } = fakeLayouts({});
+  const h = proposeHarness({ catalog: layoutCatalog(), layouts });
+  const outcome = await h.call("propose_mimicLayout_replace", { id: LAYOUT_ID, body: { ...REPLACE_LAYOUT, classic: null } });
+  expect(outcome).toMatchObject({ ok: false, error: PROPOSE_LAYOUT_CLASSIC_ERROR });
   expect(h.stored).toEqual([]);
 }
 

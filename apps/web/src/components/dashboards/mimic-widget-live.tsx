@@ -54,11 +54,15 @@ export function MimicWidgetLive({ widget, dashboardId }: MimicWidgetLiveProps) {
   const view = useMemo(() => mimicViewFor(entry, resolvedAt), [entry, resolvedAt]);
   const readings = useSiteLiveReadings(widget.id, view, query.dataUpdatedAt);
   const geometry = useMemo(() => geometryFor(entry, widget.config), [entry, widget.config]);
+  // `F4.427` (ADR 0145): a layout's classic drawing replaces the cards. An absent one
+  // leaves every line below as it was.
+  const classic = entry?.source === "layout" ? entry.layout?.classic : undefined;
+  const drawn = classic === undefined ? { width: geometry.width, height: geometry.height } : { width: classic.canvas.w, height: classic.canvas.h };
   // `F3.73` critique fixes — a view canvas gives this tile a minimum height from the drawing's
   // aspect (`F3.77` follow-up; it was rows), capped on the wall. The builder ignores the report.
   useCanvasTileAspect(
-    geometry.width > 0 && geometry.height > 0
-      ? { ratio: geometry.height / geometry.width, chromePx: MIMIC_FRAME_CHROME_PX }
+    drawn.width > 0 && drawn.height > 0
+      ? { ratio: drawn.height / drawn.width, chromePx: MIMIC_FRAME_CHROME_PX }
       : null,
   );
 
@@ -79,6 +83,7 @@ export function MimicWidgetLive({ widget, dashboardId }: MimicWidgetLiveProps) {
       motion={widget.config.motion !== false}
       // F4.345 (ADR 0121 decision 5): both arms carry the glyph set; absent is core.
       glyphSet={widget.config.glyphSet}
+      classic={classic}
     />
   );
 }
