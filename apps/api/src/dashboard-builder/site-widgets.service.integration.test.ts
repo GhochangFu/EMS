@@ -6,6 +6,10 @@ import type { BmsDb } from "@bms/db";
 
 import { openIntegrationPool, requireIntegrationDb } from "../testing/integration-db-gate";
 import {
+  assertAMemberOfTwoGroupsCountsInBothTabs,
+  assertTabStatusReadsOnlyItsMembersWindows,
+  assertTabStatusScansAlarmsOnce,
+  assertTheTabStatusLeavesOutForeignAlarms,
   assertForeignOrganizationIsNotFound,
   assertGroupTabRolesAreNonEmpty,
   assertGroupTabScopesTheRail,
@@ -89,4 +93,8 @@ describe.skipIf(!connectionString)("F3.73 — SiteWidgetsService (real database)
   it("S12d control: the tab's status agrees with its rail", () => assertRetiredMemberTabStatusAgrees(db), 60_000);
   it("S13 the read runs on the tenant handle, not the fleet one", () => assertTheReadRunsOnTheTenantHandle(db), 60_000);
   it("S14 a tab's status leaves out a suppressed alarm (F4.360)", () => assertTheTabStatusLeavesOutSuppressedAlarms(db), 60_000);
+  it("S15 a tab's status leaves out another organization's alarm (F4.426)", () => assertTheTabStatusLeavesOutForeignAlarms(db), 60_000);
+  it("S16 a member of two groups counts in both tabs (F4.426)", () => assertAMemberOfTwoGroupsCountsInBothTabs(db), 60_000);
+  it("P1 the tab-status statement scans the alarms once (F4.426)", () => assertTabStatusScansAlarmsOnce(db), 60_000);
+  it("P2 the tab-status statement reads its members' windows only (F4.426)", () => assertTabStatusReadsOnlyItsMembersWindows(db), 60_000);
 });

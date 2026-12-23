@@ -21,7 +21,7 @@ import {
 import { AccessControlService } from "../auth/access-control.service";
 import { FLEET_DRIZZLE, TENANT_DRIZZLE } from "../database/database.tokens";
 import { withTenant, type BmsTx } from "../database/tenant-context";
-import { LIVE_ASSETS_CTE_SQL } from "../telemetry/telemetry-cadence";
+import { liveAssetsCteSql } from "../telemetry/telemetry-cadence";
 import { readBreakerRows } from "./breaker-rows";
 import { resolveAssetScope, type DashboardAssetScope } from "./dashboard-scope-assets";
 
@@ -93,7 +93,7 @@ export interface TabStatusRow extends Record<string, unknown> {
  * asked for, so the Overview's module cards and critical-systems list read their status here: the
  * worst `bms.alarm_severities.rank` among the active alarms of the tab group's readable active
  * members, their active-alarm count, how many of them have no sample in the shared live window
- * (`LIVE_ASSETS_CTE_SQL`, `telemetry-cadence.ts` — each asset on its own RTU window, never a restated interval), and how many
+ * (`liveAssetsCteSql`, `telemetry-cadence.ts` — each asset on its own RTU window, never a restated interval), and how many
  * there are. The tone is the worst severity's, raised to `warning` by an offline member when no
  * alarm is `critical` or `warning` (`tabTone`). A tab with no group (the Overview) is not listed: it has no status to show. A tab
  * whose group has members, none of them readable, answers `status: null` ("Outside scope"),
@@ -378,6 +378,9 @@ async function severityCounts(
   }));
 }
 
+/** `F4.426`: the shared `learned` and `live` CTEs, narrowed to the `members` CTE above them. */
+const TAB_MEMBER_LIVE_CTES = sql.raw(liveAssetsCteSql("SELECT asset_id FROM members"));
+
 /**
  * Ruling Q6a — every group tab's status, in one statement, in the tabs' `sort_order`.
  *
@@ -398,8 +401,7 @@ async function tabStatuses(
   const readable =
     readableAssetIds === null ? sql`TRUE` : sql`a.id = ANY(${sql.param([...readableAssetIds])}::uuid[])`;
   const result = await tx.execute<TabStatusRow>(sql`
-    WITH ${sql.raw(LIVE_ASSETS_CTE_SQL)},
-    group_tabs AS (
+    WITH group_tabs AS (
       SELECT dt.tab_key, dt.label, dt.asset_group_id, dt.sort_order
       FROM bms.dashboard_tabs dt
       WHERE dt.dashboard_id = ${dashboardId}
@@ -415,26 +417,26 @@ async function tabStatuses(
       INNER JOIN bms.assets a
         ON a.id = agm.asset_id AND a.organization_id = ${organizationId} AND a.active = true
     ),
+    ${TAB_MEMBER_LIVE_CTES},
+    -- F4.426: the organization's open, unsuppressed alarms, read once and grouped per asset.
+    open_alarms AS MATERIALIZED (
+      SELECT al.asset_id, max(s.rank) AS worst_rank, count(*)::int AS active_alarms
+      FROM bms.alarms al
+      INNER JOIN bms.alarm_severities s ON s.code = al.severity
+      WHERE al.organization_id = ${organizationId} AND al.cleared_at IS NULL
+        AND al.suppressed_at IS NULL
+      GROUP BY al.asset_id
+    ),
     per_asset AS (
       SELECT
         m.tab_key,
         m.asset_id,
         (l.asset_id IS NULL) AS offline,
-        (
-          SELECT max(s.rank)
-          FROM bms.alarms al
-          INNER JOIN bms.alarm_severities s ON s.code = al.severity
-          WHERE al.asset_id = m.asset_id AND al.organization_id = ${organizationId} AND al.cleared_at IS NULL
-            AND al.suppressed_at IS NULL
-        ) AS worst_rank,
-        (
-          SELECT count(*)::int
-          FROM bms.alarms al
-          WHERE al.asset_id = m.asset_id AND al.organization_id = ${organizationId} AND al.cleared_at IS NULL
-            AND al.suppressed_at IS NULL
-        ) AS active_alarms
+        oa.worst_rank,
+        COALESCE(oa.active_alarms, 0) AS active_alarms
       FROM members m
       LEFT JOIN live l ON l.asset_id = m.asset_id
+      LEFT JOIN open_alarms oa ON oa.asset_id = m.asset_id
       WHERE m.readable
     ),
     per_tab AS (

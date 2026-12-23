@@ -85,7 +85,7 @@ const EMPTY: BreakerRowsResult = { breakers: [], stateMaps: [] };
  * 1. The members of the ten breaker roles (`BREAKER_ROLE_CODES`: `0097`'s five and `0109`'s five) in the group ∩ `assetIds`, by
  *    `asset_roles.sort_order` then asset code, each with its role's label, its `rating` and
  *    `trip_cause`, its open-alarm count (`cleared_at IS NULL`, ADR 0057 decision 1) and its most
- *    severe open alarm (`mimic-nodes.service.ts`' lateral: rank, then newest, then id). At most
+ *    severe open alarm (the `mimic-nodes.service.ts` order: rank, then newest, then id). At most
  *    `MAX_SITE_BREAKER_ROWS` rows, the contract's `.max()` on `breakers`.
  * 2. Each member's ACTIVE registered points among `BREAKER_TABLE_POINT_KEYS`, plus every active
  *    key that has a `bms.point_key_states` row — selected by name and by the state table, never by
