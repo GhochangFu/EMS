@@ -107,7 +107,7 @@ export const CHLORINE_SUPPLY: PlateLook = {
 export const INLET_SAMPLE = { influent_cod_mgl: 412, influent_tss_mgl: 236, influent_bod_mgl: 188, influent_ph: 7.2, water_temp_c: 26.4 } as const;
 export const OUTLET_SAMPLE = { effluent_cod_mgl: 38, effluent_tss_mgl: 8, effluent_bod_mgl: 7, effluent_ph: 7.4, water_temp_c: 26 } as const;
 
-/** The point keys that give each state. What 0 and 1 mean for the two mode points is an open question. */
+/** The point keys that give each state. Here 0 is local and 0 is manual (ADR 0145, owner's answer 2). */
 const MODE = {
   local: { point: "remote_selected", on: 0 as const },
   manual: { point: "auto_manual_state", on: 0 as const },

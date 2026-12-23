@@ -313,7 +313,7 @@ export function assetOf(
 }
 
 /**
- * The member's top alarm, or `null` when the lateral found none (or its row is incomplete). The
+ * The member's top alarm, or `null` when the asset has none open (or its row is incomplete). The
  * tone is `alarm_severities_tone_check`'s closed set, so the cast restates the SQL `CHECK`.
  */
 export function topAlarmOf(member: MemberRow): MimicNodeAlarmDto | null {

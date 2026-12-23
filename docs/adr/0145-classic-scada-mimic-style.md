@@ -5,7 +5,7 @@
 **Proposed — 2026-12-23.** Scope is the owner's gate. The code that lands with
 this record is a **prototype for that ruling**: no dashboard, layout or seed
 uses it. It is not to be merged or deployed before the owner has reviewed the
-look and answered the open questions below.
+look and accepted this record.
 
 Amends, if accepted: ADR 0079 and 0081 (one more optional field on a mimic
 layout and on the `mimic-nodes` answer), ADR 0120 and 0121 (a second canvas in
@@ -319,27 +319,30 @@ widget. A test holds that every listed role has an item
   body limit. The editor warns from 75 kB; the samples are far below it.
 - Artwork is new and simplified. It is not a copy of the old portal's pictures.
 
-## Open questions for the owner
+## Questions for the owner
 
-1. **Palette. Answered by the owner, 2026-12-23: as drawn**, running red and
-   stopped green, with the legend in every diagram (decision 16). The product
-   palette stays a choice in the drawing.
-2. **`remote_selected` and `auto_manual_state`.** What do 0 and 1 mean?
-   The samples assume 0 = local and 0 = manual. One plant's
-   live values fit that, which is evidence, not proof: **its vendor should confirm.**
-3. **Idle blue. Answered by the owner, 2026-12-23: as drawn.** The units the old
-   screens draw blue when idle stay blue; the legend names them.
-4. **Opening and closing.** A plant without such points can never light those
-   two motor colours, so its legend leaves them out (decision 16). Is that right?
-5. **Storage.** Is the column (option B) accepted, with migration `0166`?
-6. **Stale values.** The old screens keep the last value as if it were live.
-   Here it stays, on grey with a "?". *Recommended: accept the difference.*
-7. **Rollout.** Replace a site's card layouts, or keep them beside the classic
-   ones until operators have used both? *Recommended: keep both; the rollback is
-   the old `layoutId`.*
-8. **Dark theme.** Follow the user's theme (as built), or always a white sheet?
-9. **Bindings.** Who checks each point key and state map against the site before
-   a drawing goes on a dashboard? The samples' keys are examples.
+All answered by the owner on 2026-12-23. What is left is the ruling itself:
+accept this record and its prototype, or refuse them.
+
+1. **Palette: as drawn**, running red and stopped green, with the legend in every
+   diagram (decision 16). The product palette stays a choice in the drawing.
+2. **`remote_selected` and `auto_manual_state`: use the samples' reading as it
+   is**, 0 = local and 0 = manual, with no further check. One plant's live values
+   fit it, which is evidence, not proof. If a site differs, its marks show the
+   opposite until the value is changed in the drawing's rules.
+3. **Idle blue: as drawn.** The units the old screens draw blue when idle stay
+   blue; the legend names them.
+4. **Opening and closing: left out of the legend** where no rule reads them
+   (decision 16).
+5. **Storage: the column is accepted** (option B, migration `0166`).
+6. **Stale values: the last value stays, on grey with a "?"**. The old screens
+   show it as if it were live.
+7. **Rollout: side by side first.** The new layouts are saved beside the card
+   ones, and both stay until operators have used them. The rollback is the old
+   `layoutId`.
+8. **Dark theme: follow the user's theme**, as built.
+9. **Point keys:** the samples' keys are examples. Whoever puts a drawing on a
+   dashboard checks them against that site.
 
 ## Dependencies
 
@@ -349,7 +352,7 @@ None.
 
 - If refused: drop the column in a forward migration (or never merge this one)
   and delete the components, the samples and the 13 roles. No layout changes.
-- If accepted: rule on the open questions, then merge. AGENTS.md says "52 roles"; a
+- If accepted: merge. AGENTS.md says "52 roles"; a
   `chore(agents):` PR must raise the count.
-- `F4.426` changes the same resolver file for speed. Whichever lands second
-  needs a small rebase.
+- `F4.426` changed the same resolver file for speed and landed first; its reads
+  are kept as they are.

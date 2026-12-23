@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { NotFoundException } from "@nestjs/common";
 import { sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { expect } from "vitest";
 
 import type { BmsDb } from "@bms/db";
@@ -9,6 +10,7 @@ import type { JwtPayload, SiteWidgetsResponse, SiteWidgetTab } from "@bms/shared
 
 import { AssetRoleSummaryService } from "../assets/asset-role-summary.service";
 import type { AccessControlService } from "../auth/access-control.service";
+import { planScans, type ExplainRow, type PlanScans } from "../testing/plan-shape";
 import { withRollback } from "../testing/with-rollback";
 import { SiteWidgetsService } from "./site-widgets.service";
 
@@ -514,5 +516,84 @@ export async function assertTheTabStatusLeavesOutSuppressedAlarms(db: BmsDb): Pr
       sql`UPDATE bms.alarms SET suppressed_at = now(), suppressed_by_window_id = ${win.rows[0]!.id} WHERE asset_id = ${site.b1} AND cleared_at IS NULL`,
     );
     expect(await statusOf()).toEqual({ activeAlarms: 1, worstSeverity: "warning" });
+  }, db);
+}
+
+/** S15 — `F4.426`: another organization's open alarm on tab A's member is not counted. */
+export async function assertTheTabStatusLeavesOutForeignAlarms(db: BmsDb): Promise<void> {
+  await inSite(async (site) => {
+    await site.txDb.execute(sql`
+      INSERT INTO bms.alarms (organization_id, asset_id, severity, message, raised_at, cleared_at)
+      VALUES (${site.foreignOrganizationId}, ${site.a1}, 'critical', 'F4.426 foreign', now(), NULL)`);
+    const status = tabNamed(await readAs(site, null), "a").status;
+    expect({ activeAlarms: status?.activeAlarms, worstSeverity: status?.worstSeverity }).toEqual({
+      activeAlarms: 0,
+      worstSeverity: null,
+    });
+  }, db);
+}
+
+/** S16 — `F4.426`: a member of two tabs' groups brings its alarms, and its live state, to each tab. */
+export async function assertAMemberOfTwoGroupsCountsInBothTabs(db: BmsDb): Promise<void> {
+  await inSite(async (site) => {
+    await site.txDb.execute(
+      sql`INSERT INTO bms.asset_group_members (asset_group_id, asset_id, role) VALUES (${site.groupA}, ${site.b1}, 'wtp')`,
+    );
+    const dto = await readAs(site, null);
+    const of = (key: string) => {
+      const status = tabNamed(dto, key).status;
+      return [status?.assets, status?.activeAlarms, status?.offlineAssets, status?.worstSeverity];
+    };
+    expect({ a: of("a"), b: of("b") }).toEqual({ a: [2, 1, 1, "critical"], b: [2, 2, 2, "critical"] });
+  }, db);
+}
+
+/** The scans of the tab-status statement, exactly as `read()` issued it. */
+async function tabStatusScans(site: Site): Promise<PlanScans & { readonly text: string }> {
+  const plans: ExplainRow[] = [];
+  const texts: string[] = [];
+  const recording = {
+    transaction: (work: (tx: Tx) => Promise<unknown>) =>
+      site.txDb.transaction((tx) =>
+        work(
+          new Proxy(tx, {
+            get(target, key) {
+              const value = Reflect.get(target, key, target) as unknown;
+              if (typeof value !== "function") return value;
+              if (key !== "execute") return value.bind(target);
+              return async (query: ReturnType<typeof sql>) => {
+                const text = new PgDialect().sqlToQuery(query).sql;
+                // The tab-status statement is the one that builds `per_tab`.
+                if (text.includes("per_tab AS (")) {
+                  texts.push(text);
+                  const plan = await target.execute(sql`EXPLAIN (FORMAT JSON) ${query}`);
+                  plans.push(plan.rows[0] as unknown as ExplainRow);
+                }
+                return target.execute(query);
+              };
+            },
+          }),
+        ),
+      ),
+  } as unknown as BmsDb;
+  // Only the tenant handle records: the role summary keeps the real one.
+  const roles = new AssetRoleSummaryService(site.txDb, site.txDb);
+  await readAs(site, null, null, new SiteWidgetsService(site.txDb, recording, {} as AccessControlService, roles));
+  expect(plans, "one tab-status statement").toHaveLength(1);
+  return { ...planScans(plans[0]), text: texts[0] ?? "" };
+}
+
+/** P1 — `F4.426`: the tab-status statement scans `bms.alarms` once, whatever the member count. */
+export async function assertTabStatusScansAlarmsOnce(db: BmsDb): Promise<void> {
+  await inSite(async (site) => {
+    expect((await tabStatusScans(site)).relations.filter((name) => name === "alarms")).toEqual(["alarms"]);
+  }, db);
+}
+
+/** P2 — `F4.426`: the learned interval and the live window are read for the tabs' members, not the fleet. */
+export async function assertTabStatusReadsOnlyItsMembersWindows(db: BmsDb): Promise<void> {
+  await inSite(async (site) => {
+    const { text } = await tabStatusScans(site);
+    expect(text.match(/IN \(SELECT asset_id FROM members\)/g)).toHaveLength(2);
   }, db);
 }

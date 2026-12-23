@@ -5,6 +5,11 @@ import { inRolledBackTransaction } from "../dashboard/dashboard-freshness.integr
 import { openIntegrationPool, requireIntegrationDb } from "../testing/integration-db-gate";
 import {
   assertAllEightNodesInPresetOrder,
+  assertAssetWindowsAreComputedOnce,
+  assertForeignOrganizationAlarmIsNotCounted,
+  assertMembersScanAlarmsOnce,
+  assertOneReadCountsAllAndBreaksTiesById,
+  assertSuppressedAlarmStillCounts,
   assertAssignedNodeWithoutAlarmHasNoTopAlarm,
   assertBadConfigWidgetIsSkipped,
   assertClearedAlarmIsNeverTop,
@@ -105,6 +110,11 @@ describe.skipIf(!connectionString)("F3.32 — MimicNodesService", () => {
   it("M10 a widget whose stored config fails the schema is skipped", rolledBack(assertBadConfigWidgetIsSkipped), 60_000);
   it("A1 the top alarm is the most severe open one, then the newest", rolledBack(assertTopAlarmIsTheMostSevere), 60_000);
   it("A2 a cleared alarm is never the top alarm", rolledBack(assertClearedAlarmIsNeverTop), 60_000);
+  it("A7 one read counts every open alarm and breaks a tie by id (F4.426)", rolledBack(assertOneReadCountsAllAndBreaksTiesById), 60_000);
+  it("A8 another organization's alarm is not counted (F4.426)", rolledBack(assertForeignOrganizationAlarmIsNotCounted), 60_000);
+  it("A9 a suppressed open alarm still counts here (F4.426)", rolledBack(assertSuppressedAlarmStillCounts), 60_000);
+  it("P1 the member windows are computed once (F4.426)", rolledBack(assertAssetWindowsAreComputedOnce), 60_000);
+  it("P2 the members statement scans the alarms once (F4.426)", rolledBack(assertMembersScanAlarmsOnce), 60_000);
   it("A3 the six unassigned nodes answer topAlarm: null", rolledBack(assertUnassignedNodesHaveNoTopAlarm), 60_000);
   it(
     "A4 an assigned node with no open alarm answers topAlarm: null",
