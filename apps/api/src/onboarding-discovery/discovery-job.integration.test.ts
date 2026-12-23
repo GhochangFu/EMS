@@ -47,7 +47,7 @@ describe.skipIf(!mqttUrl)("F3.24b — the discovery job against a real broker", 
   });
 
   it("stores both devices and their keys", () => assertBothDevicesAndTheirKeys(outcome, suite.prefix));
-  it("truncates a device past 500 keys", () => assertTheWideDeviceIsTruncated(outcome));
+  it("truncates a device past 1,024 keys", () => assertTheWideDeviceIsTruncated(outcome));
   it("connects each job with its own client id", () => assertEachJobUsedItsOwnClientId(suite, outcome));
   it("never publishes", () => assertTheJobNeverPublished(outcome));
   it("leaves a concurrent subscriber receiving", () => assertTheConcurrentSubscriberKeptReceiving(outcome));

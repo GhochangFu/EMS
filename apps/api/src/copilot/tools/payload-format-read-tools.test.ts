@@ -13,6 +13,8 @@ import {
   theServiceCountsPerOrganizationOnTheTenantPool,
   theServicesRowsAreParsed,
   aHexSampleDecodesABinaryFormat,
+  aLargeDefinitionComesBackInPart,
+  aLargeRecordComesBackInPart,
 } from "./payload-format-read-tools.spec";
 
 /** `F4.334` PR 5 — Vitest entry point; assertions live in the sibling `.spec` (§4.6). */
@@ -31,4 +33,6 @@ describe("F4.334 PR 5 — list_payload_formats and decode_payload_sample (ADR 00
   it("counts per allowed organization on the tenant pool, global admin only", () =>
     theServiceCountsPerOrganizationOnTheTenantPool());
   it("F4.343 decodes a hex sample with a binary format and refuses bad hex first", () => aHexSampleDecodesABinaryFormat());
+  it("F4.425 returns a definition over the budget in part, with its total", () => aLargeDefinitionComesBackInPart());
+  it("F4.425 returns a record over the budget in part, with its total", () => aLargeRecordComesBackInPart());
 });

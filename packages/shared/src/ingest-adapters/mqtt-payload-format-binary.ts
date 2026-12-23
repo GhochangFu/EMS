@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { boundedArray } from "./bounded-array";
 import { mqttPayloadReadingKeySchema } from "./mqtt-payload-keys";
 import type { MqttDecodeResult, MqttDecodedRecord } from "./mqtt-payload-format";
 
@@ -95,7 +96,7 @@ const binaryReadingSchema = z
     /** Added after `scale`, before the point's own `scale_offset`. */
     offset: z.number().finite().optional(),
     /** Raw integer values that make the reading absent (ruling R3). */
-    sentinels: z.array(z.number().int().safe()).max(MQTT_BINARY_SENTINELS_MAX).optional(),
+    sentinels: boundedArray(z.number().int().safe(), { min: 0, max: MQTT_BINARY_SENTINELS_MAX }).optional(),
   })
   .strict();
 
@@ -108,7 +109,7 @@ export const mqttBinaryPayloadFormatObjectSchema = z
     /** Required: a silent default would decode a vendor's numbers plausibly wrong (plan R8). */
     byteOrder: byteOrderSchema,
     time: z.union([fieldsTimeSchema, epochTimeSchema]).optional(),
-    readings: z.array(binaryReadingSchema).min(1).max(MQTT_BINARY_READINGS_CAP),
+    readings: boundedArray(binaryReadingSchema, { min: 1, max: MQTT_BINARY_READINGS_CAP }),
   })
   .strict();
 

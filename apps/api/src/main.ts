@@ -9,6 +9,7 @@ import { Logger as PinoLogger } from "nestjs-pino";
 import { SwaggerModule } from "@nestjs/swagger";
 
 import { AppModule } from "./app.module";
+import { registerJsonBodyParsers } from "./common/json-body-limits";
 import { ZodErrorFilter } from "./common/zod-error.filter";
 import { GLOBAL_PREFIX, GLOBAL_PREFIX_OPTIONS } from "./global-prefix";
 import { areApiDocsEnabled } from "./openapi/api-docs-enabled";
@@ -66,6 +67,10 @@ async function bootstrap(): Promise<void> {
   const rateLimiter = app.get(RateLimiterService);
   app.set("trust proxy", rateLimiter.config.trustProxyHops);
   app.use(createClientIpLimitMiddleware(rateLimiter));
+  // `F4.425` — the payload format writes take a larger JSON body than the
+  // default. After the per-IP limit, so under `enforce` a refused request's body
+  // is never read.
+  registerJsonBodyParsers(app);
   Logger.log(
     `Rate limits: mode ${rateLimiter.mode}, trusted proxy hops ${rateLimiter.config.trustProxyHops}`,
     "Bootstrap",

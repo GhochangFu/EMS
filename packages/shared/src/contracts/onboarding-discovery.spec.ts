@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 
 import {
+  MQTT_DISCOVERY_MAX_KEYS_PER_DEVICE,
   MQTT_DISCOVERY_MAX_TOTAL_KEYS,
   MQTT_DISCOVERY_RTU_CODE_MAX,
   MQTT_DISCOVERY_SOURCE_KEY_MAX,
@@ -13,6 +14,7 @@ import {
   onboardingDiscoveryStoredSchema,
   startOnboardingDiscoveryBodySchema,
 } from "./onboarding-discovery";
+import { MQTT_PAYLOAD_FORMAT_FRAMES_READINGS_CAP } from "../ingest-adapters/mqtt-payload-format";
 import {
   MAX_RTU_TOPIC_CHARS,
   ONBOARDING_DRAFT_STRING_MAX,
@@ -172,6 +174,16 @@ export function theDeviceRefusesA129CharDevId(): void {
 export function theDeviceAccepts255And128(): void {
   const r = onboardingDiscoveryDeviceSchema.safeParse({ ...DEVICE, topic: "t".repeat(255), devId: "d".repeat(128) });
   expect(r.success).toBe(true);
+}
+/** `F4.425`: one device holds every reading of a `frames` format, and no more. */
+export function aDeviceHolds1024Keys(): void {
+  const withKeys = (count: number) => ({
+    ...DEVICE,
+    keys: Array.from({ length: count }, (_, i) => ({ sourceKey: `k${i}`, sampleValue: i })),
+  });
+  expect(onboardingDiscoveryDeviceSchema.safeParse(withKeys(1_024)).success).toBe(true);
+  expect(onboardingDiscoveryDeviceSchema.safeParse(withKeys(1_025)).success).toBe(false);
+  expect(MQTT_DISCOVERY_MAX_KEYS_PER_DEVICE).toBe(MQTT_PAYLOAD_FORMAT_FRAMES_READINGS_CAP);
 }
 export function theTotalKeysCapIs5000(): void {
   expect(MQTT_DISCOVERY_MAX_TOTAL_KEYS).toBe(5_000);

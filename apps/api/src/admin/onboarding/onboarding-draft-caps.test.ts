@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
 
 import {
+  assertSevenHundredPointsOnOneRtuFitTheDraft,
   assertCatalogCodeCarriesTheNameApartFromTheClass,
   assertCatalogCodeSlug,
   assertCellLengthProblem,
@@ -102,5 +103,11 @@ describe("the asset code derived from the location slug (F4.136, ADR 0065 Amendm
 
   it("a long clean slug is cut by the length hash and stays inside the class", () => {
     assertSlugCodeOfALongSlugIsCutInsideTheClass();
+  });
+});
+
+describe("a plant on one RTU (F4.425, ADR 0116 Amendment 1)", () => {
+  it("takes 700 points on one RTU within the draft caps and the body limit", () => {
+    assertSevenHundredPointsOnOneRtuFitTheDraft();
   });
 });

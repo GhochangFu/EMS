@@ -413,6 +413,33 @@ code — it never needs the catalog row, so every PHE RTU behaves as before.
   with byte positions, types and sentinels. Its device key is the topic (one
   topic = one RTU, ADR 0119 R4), and a frame of any other length is dropped
   with `reason=binary-length-mismatch`.
+- **A whole plant in one message** (ADR 0116 Amendment 1, `F4.425`). A
+  `declarative` format with `root: "frames"` reads an array of named blocks as
+  **one** record for one RTU whose device key is the topic:
+
+  ```json
+  {
+    "kind": "declarative",
+    "root": "frames",
+    "frames": { "name": ["TagName"], "start": ["addrStart"] },
+    "invalidNumbers": "null",
+    "readings": [
+      { "key": "level_m", "frame": "NOC_DATA_BOP_REAL_PART1", "field": ["Data", 0] },
+      { "key": "pump_1_run", "frame": "NOC_DATA_BOP_BOOL", "bit": { "path": ["Data"], "index": 0, "bit": 3 } },
+      { "key": "flow_m3h", "frame": "NOC_DATA_BOP_REAL_PART1", "start": 1041, "field": ["Data", 3] }
+    ]
+  }
+  ```
+
+  Each reading names its `frame`. A frame that is absent, or whose start address
+  is not the reading's `start`, omits those readings, so they are counted in
+  `readings absent`, and the other frames still count. The first of two frames
+  with one name is used. A `bit` reading (0 = least significant) gives `0` or
+  `1` and works with every declarative root. `"invalidNumbers": "null"` reads
+  `nan`, `inf` and a number cut at its decimal point as `null`; without it, one
+  such number drops the message as `not-json`. A `frames` format holds up to
+  1,024 readings; every other format holds 128. The RTU code is the topic, and
+  an RTU code is at most 64 characters, so a longer topic cannot use this root.
 - **Skips.** A code with no catalog row is `payload-format-unknown`; a row whose
   definition fails the schema is `payload-format-invalid`; a second RTU on the
   same endpoint **and topic** naming a different format is
