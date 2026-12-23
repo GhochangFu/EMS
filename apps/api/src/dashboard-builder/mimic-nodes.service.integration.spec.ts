@@ -546,7 +546,7 @@ export async function assertSuppressedAlarmStillCounts(client: pg.PoolClient): P
   const win = await one<{ id: string }>(
     client,
     `INSERT INTO bms.maintenance_windows (organization_id, reason, starts_at, ends_at, created_by)
-     SELECT $1, 'F4.426', now(), now() + interval '1 hour', u.id FROM bms.users u ORDER BY u.id LIMIT 1 RETURNING id`,
+     SELECT $1, 'F4.426', now(), now() + interval '1 hour', u.id FROM bms.users u ORDER BY u.created_at, u.id LIMIT 1 RETURNING id`,
     [train.organizationId],
     "the maintenance window (bms.users is empty: run pnpm db:seed)",
   );
