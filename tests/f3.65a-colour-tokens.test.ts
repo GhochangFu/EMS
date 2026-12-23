@@ -182,6 +182,20 @@ const ROLE_HEX: Record<string, { light: string; dark: string }> = {
   ok: { light: "#00A651", dark: "#3DCD58" },
   "ok-strong": { light: "#007C3C", dark: "#65D77A" },
   "accent-on-chrome": { light: "#00A651", dark: "#3DCD58" },
+  // F4.427 (ADR 0145, proposed): the classic mimic's fixed colours.
+  "scada-run": { light: "#D62828", dark: "#D62828" },
+  "scada-stop": { light: "#008239", dark: "#008239" },
+  "scada-trip": { light: "#FACC15", dark: "#FACC15" },
+  "scada-motor": { light: "#2D69BE", dark: "#2D69BE" },
+  "scada-unknown": { light: "#A0A8B4", dark: "#A0A8B4" },
+  "scada-process": { light: "#009640", dark: "#34BE68" },
+  "scada-process-deep": { light: "#005C2E", dark: "#148C4E" },
+  "scada-chlorine": { light: "#E6B800", dark: "#F0C828" },
+  "scada-sludge": { light: "#B23022", dark: "#E26252" },
+  "scada-decant": { light: "#54B0E6", dark: "#3A7AB0" },
+  "scada-water": { light: "#48CDD6", dark: "#248C98" },
+  "scada-liquor": { light: "#86BC60", dark: "#54843A" },
+  "scada-plate": { light: "#00767A", dark: "#00767A" },
 };
 
 /**
@@ -274,7 +288,7 @@ describe("F3.65a: the token file (index.css) and the Tailwind mapping", () => {
     expect(mismatches).toEqual([]);
   });
 
-  it("T11 the role stems of theme.colors (outside the three keywords) are exactly the 52 roles", () => {
+  it("T11 the role stems of theme.colors (outside the three keywords) are exactly the 65 roles", () => {
     expect([...configColourLeaves.keys()].sort()).toEqual(Object.keys(ROLE_HEX).sort());
   });
 

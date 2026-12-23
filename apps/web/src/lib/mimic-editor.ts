@@ -1,7 +1,8 @@
-import { MIMIC_HEADLINE_POINTS, MIMIC_LAYOUT_BOUNDS } from "@bms/shared/contracts";
+import { MIMIC_HEADLINE_POINTS, MIMIC_LAYOUT_BOUNDS, mimicClassicDrawingSchema } from "@bms/shared/contracts";
 import {
   MIMIC_PRESETS,
   MIMIC_SYMBOL_LIBRARIES,
+  type MimicClassicDrawing,
   type MimicLayoutDto,
   type MimicLayoutNodeDto,
   type MimicLayoutPipeDto,
@@ -45,6 +46,8 @@ export type EditorLayout = {
   readonly pipes: readonly EditorPipe[];
   /** The libraries the palette offers (ADR 0084 decision 8): never empty; `core` is not mandatory. */
   readonly symbolLibraries: readonly MimicSymbolLibrarySelection[];
+  /** `F4.427` (ADR 0145): the classic drawing; absent on a layout that draws unit cards. */
+  readonly classic?: MimicClassicDrawing;
 };
 
 export type EditorState = {
@@ -101,6 +104,11 @@ export type EditorAction =
   | { readonly type: "update-layout"; readonly patch: EditorLayoutPatch }
   | { readonly type: "delete"; readonly key?: string }
   | { readonly type: "add-pipe"; readonly fromKey: string; readonly toKey: string }
+  /**
+   * `F4.427` — a classic-drawing edit (`mimic-classic-editor.ts`). `drag: true` is one frame of a drag:
+   * it runs on the layout from before the drag and pushes nothing, so the drag ends as one step.
+   */
+  | { readonly type: "edit"; readonly edit: (layout: EditorLayout) => EditorLayout; readonly drag?: boolean }
   | { readonly type: "undo" }
   | { readonly type: "redo" };
 
@@ -132,6 +140,7 @@ export function initialEditorState(layout: EditorLayout = emptyEditorLayout()): 
 /** A stored layout, as the editor holds it. */
 export function layoutFromDto(dto: MimicLayoutDto): EditorLayout {
   return {
+    ...(dto.classic === undefined ? {} : { classic: dto.classic }),
     name: dto.name,
     slug: dto.slug,
     canvasW: dto.canvasW,
@@ -156,7 +165,7 @@ export function clampBox(box: Box, canvasW: number, canvasH: number): Box {
 }
 
 /** The next free key for a prefix: one past the highest numeric suffix in use (`tank_3`). */
-export function nextNodeKey(nodes: readonly EditorNode[], prefix: string): string {
+export function nextNodeKey(nodes: readonly { readonly key: string }[], prefix: string): string {
   let max = 0;
   const pattern = new RegExp(`^${prefix}_(\\d+)$`);
   for (const node of nodes) {
@@ -439,6 +448,12 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       return deleteNode(state, action.key);
     case "add-pipe":
       return addPipe(state, action.fromKey, action.toKey);
+    case "edit": {
+      const origin = state.dragOrigin ?? state.layout;
+      const layout = action.edit(origin);
+      if (action.drag === true) return { ...state, layout, dragOrigin: origin };
+      return layout === origin ? { ...state, layout, dragOrigin: null } : commit(state, layout, keepSelection(layout, state.selected));
+    }
     case "undo":
       return undo(state);
     case "redo":
@@ -449,9 +464,15 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
 /**
  * The whole layout as `POST`/`PUT` take it. An absent field is OMITTED, never sent as `null`:
  * the API body is `.strict()` and types `symbol`, `roleCode` and `tone` optional, not nullable.
+ *
+ * `F4.427`: `classic` is the exception. A `PUT` without it KEEPS the stored drawing, so a layout
+ * saved with one (`stored`) and edited, or undone, to none sends `null`. So does one whose stored
+ * drawing the server could not read, which the page says before the save.
  */
-export function toWriteBody(layout: EditorLayout): MimicLayoutWriteBody {
+export function toWriteBody(layout: EditorLayout, stored: MimicClassicDrawing | "unreadable" | null = null): MimicLayoutWriteBody {
+  const classic = layout.classic ?? null;
   return {
+    ...(classic !== null || stored !== null ? { classic } : {}),
     name: layout.name,
     slug: layout.slug,
     canvasW: layout.canvasW,
@@ -513,8 +534,11 @@ function byText(a: string, b: string): number {
  */
 function canonicalWriteBody(layout: EditorLayout): MimicLayoutWriteBody {
   const body = toWriteBody(layout);
+  // F4.427: the contract answers a drawing in its own key order and trimmed, as the server does.
+  const classic = mimicClassicDrawingSchema.safeParse(body.classic);
   return {
     ...body,
+    ...(classic.success ? { classic: classic.data } : {}),
     name: body.name.trim(),
     nodes: body.nodes
       .map((node) => ({ ...node, label: node.label.trim(), z: node.z ?? 0 }))
@@ -544,6 +568,7 @@ export function hasUnsavedEdits(layout: EditorLayout, saved: MimicLayoutDto): bo
  */
 export function editorLayoutFromWriteBody(body: MimicLayoutWriteBody): EditorLayout {
   return {
+    ...(body.classic == null ? {} : { classic: body.classic }),
     name: body.name,
     slug: body.slug,
     canvasW: body.canvasW,

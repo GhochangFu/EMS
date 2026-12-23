@@ -39,6 +39,20 @@ const FIXED = [
   "simulated-ink",
   "ok",
   "ok-strong",
+  // F4.427 (ADR 0145, proposed): the classic mimic's fixed colours.
+  "scada-run",
+  "scada-stop",
+  "scada-trip",
+  "scada-motor",
+  "scada-unknown",
+  "scada-process",
+  "scada-process-deep",
+  "scada-chlorine",
+  "scada-sludge",
+  "scada-decant",
+  "scada-water",
+  "scada-liquor",
+  "scada-plate",
 ];
 
 const PROFILE = [
@@ -71,7 +85,7 @@ const PROFILE = [
 ];
 
 describe("F4.310: the fixed and the profile role lists (ADR 0110 decision 2)", () => {
-  it("R1 FIXED_ROLES is exactly the 26 fixed roles", () => {
+  it("R1 FIXED_ROLES is exactly the 39 fixed roles", () => {
     expect([...FIXED_ROLES].sort()).toEqual([...FIXED].sort());
   });
 
@@ -84,8 +98,8 @@ describe("F4.310: the fixed and the profile role lists (ADR 0110 decision 2)", (
     expect(PROFILE_ROLES.filter((r) => fixed.has(r))).toEqual([]);
   });
 
-  it("R4 together the two lists are exactly ROLE_NAMES (52 roles)", () => {
+  it("R4 together the two lists are exactly ROLE_NAMES (65 roles)", () => {
     expect([...FIXED_ROLES, ...PROFILE_ROLES].sort()).toEqual([...ROLE_NAMES].sort());
-    expect(ROLE_NAMES).toHaveLength(52);
+    expect(ROLE_NAMES).toHaveLength(65);
   });
 });

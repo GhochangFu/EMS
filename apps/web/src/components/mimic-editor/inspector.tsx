@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type KeyboardEvent } from "react";
 import { mimicPanelToneSchema } from "@bms/shared/contracts";
 import {
   MIMIC_SYMBOL_LIBRARIES,
@@ -30,6 +29,7 @@ import {
   symbolLabel,
   symbolLabelIn,
 } from "../../lib/mimic-symbols";
+import { DraftField } from "./draft-field";
 import { PointListField } from "./point-list-field";
 
 /**
@@ -73,48 +73,6 @@ export type MimicEditorInspectorProps = {
 
 const FIELD = "mt-1 w-full surface-field px-2 py-1 text-xs font-normal";
 const LABEL = "block text-xs font-semibold text-ink-muted";
-
-type DraftFieldProps = {
-  label: string;
-  value: string;
-  type?: "text" | "number";
-  onCommit: (value: string) => void;
-};
-
-/** A text or number field holding a local draft until blur or Enter, then committing once. */
-function DraftField({ label, value, type = "text", onCommit }: DraftFieldProps) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-
-  function commit(): void {
-    if (draft !== value) {
-      onCommit(draft);
-    }
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
-    if (event.key === "Enter") {
-      commit();
-    } else if (event.key === "Escape") {
-      setDraft(value);
-    }
-  }
-
-  return (
-    <label className={LABEL}>
-      {label}
-      <input
-        type={type}
-        aria-label={label}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={onKeyDown}
-        className={FIELD}
-      />
-    </label>
-  );
-}
 
 /** A whole number from a field, or `undefined` for anything else (the reducer then keeps the value). */
 function wholeNumber(text: string): number | undefined {

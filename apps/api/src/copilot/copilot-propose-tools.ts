@@ -234,6 +234,9 @@ export function PROPOSE_LAYOUT_ROLES_MISSING(codes: readonly string[]): string {
   );
 }
 
+/** `F4.427`: a proposal that writes or clears a classic drawing. */
+export const PROPOSE_LAYOUT_CLASSIC_ERROR =
+  "A classic drawing cannot be proposed. Leave `classic` out: a save without it keeps the stored drawing. Tell the user to draw in the layout editor.";
 /** `F3.87` PR 5: a tool set built without the layouts service (a spec's fakes) never stores a layout card. */
 export const PROPOSE_LAYOUT_UNAVAILABLE_ERROR = "A layout cannot be proposed here. Tell the user to use the layout editor page.";
 
@@ -459,6 +462,8 @@ export function createCopilotProposeTools(
   ): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; error: string }> => {
     const layouts = services.layouts;
     if (layouts === undefined) return { ok: false, error: PROPOSE_LAYOUT_UNAVAILABLE_ERROR };
+    // `F4.427` (ADR 0145): the assistant cannot read a classic drawing, so it may not write or clear one.
+    if ("classic" in raw) return { ok: false, error: PROPOSE_LAYOUT_CLASSIC_ERROR };
     // The route's own parse (its defaults applied) is what the service checks; the stored body stays raw.
     const typed = entry.body.safeParse(raw);
     if (!typed.success) return { ok: false, error: `Invalid body: ${issuesOf(typed.error)}` };

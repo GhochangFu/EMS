@@ -1156,6 +1156,13 @@
       "when": 1796295859836,
       "tag": "0165_device_profiles_bacnet_protocol",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1798043400000,
+      "tag": "0166_mimic_layout_classic",
+      "breakpoints": true
     }
   ]
 }

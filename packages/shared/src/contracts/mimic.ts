@@ -3,7 +3,7 @@ import { z } from "zod";
 import { generatedSiteAssetSchema, generatedSitePointSchema } from "./generated-site-view";
 import { mimicPresetSchema } from "./mimic-config";
 import { mimicLayoutGeometrySchema } from "./mimic-layouts";
-import { alarmSeverityCodeSchema, pillToneSchema } from "./operations";
+import { alarmSeverityCodeSchema, automationRuleOperatorSchema, pillToneSchema } from "./operations";
 import { pointKeyStateMapSchema } from "./point-key-states";
 
 /**
@@ -47,6 +47,24 @@ export const mimicNodeAlarmSchema = z.object({
   raisedAt: z.string(),
 });
 
+/** `F4.427` — the most open alarms one asset answers, most severe first. */
+export const MIMIC_OPEN_ALARMS_MAX = 20;
+
+/**
+ * `F4.427` / ADR 0145 (proposed) — one open alarm of a shown asset, with its rule's point key and
+ * operator, so a classic plate can light the lamp of the value that raised it. Both are `null` when
+ * no rule raised the alarm. Answered only for a layout that carries a classic drawing.
+ */
+export const mimicOpenAlarmSchema = z.object({
+  severity: alarmSeverityCodeSchema,
+  tone: pillToneSchema,
+  label: z.string(),
+  message: z.string(),
+  raisedAt: z.string(),
+  pointKey: z.string().nullable(),
+  operator: automationRuleOperatorSchema.nullable(),
+});
+
 /**
  * `F3.74` / ADR 0088 plan D4 — one member of a fan-out node: its asset (F3.68's shape), its
  * open-alarm count and most severe open alarm, and its state points — the latest sample of each
@@ -59,6 +77,10 @@ export const mimicNodeMemberSchema = z.object({
   activeAlarms: z.number().int().min(0),
   topAlarm: mimicNodeAlarmSchema.nullable(),
   statePoints: z.array(generatedSitePointSchema),
+  /** `F4.427` (ADR 0145): both on a layout with a classic drawing only. */
+  openAlarms: z.array(mimicOpenAlarmSchema).optional(),
+  /** Which of the points the drawing reads this asset has registered; any other is "not configured". */
+  boundPoints: z.array(z.string()).optional(),
 });
 
 /**
@@ -94,6 +116,9 @@ export const mimicNodeSchema = z.object({
    * and `topAlarm` the most severe among them.
    */
   members: z.array(mimicNodeMemberSchema),
+  /** `F4.427` (ADR 0145): the shown asset's, as on a member; on a layout with a classic drawing only. */
+  openAlarms: z.array(mimicOpenAlarmSchema).optional(),
+  boundPoints: z.array(z.string()).optional(),
 });
 
 /** One preset `mimic` widget and its nodes, in the preset's declared order. */

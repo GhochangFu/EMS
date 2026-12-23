@@ -10,8 +10,14 @@ import type {
 } from "@bms/shared";
 import { MIMIC_LAYOUT_STALE_MESSAGE, mimicPresetSchema } from "@bms/shared/contracts";
 
+import { fetchAdminPointKeys } from "../../api/admin/point-keys";
 import { createMimicLayout, fetchMimicLayout, replaceMimicLayout } from "../../api/mimic-layouts";
 import { MasterDataLayout } from "../../components/admin/master-data-layout";
+import { ClassicCanvas } from "../../components/mimic-editor/classic-canvas";
+import { ClassicInspector } from "../../components/mimic-editor/classic-inspector";
+import { ClassicPalette } from "../../components/mimic-editor/classic-palette";
+import { ClassicPreviewCanvas } from "../../components/mimic-editor/classic-preview-canvas";
+import { ClassicStart } from "../../components/mimic-editor/classic-start";
 import { MimicEditorCanvas } from "../../components/mimic-editor/canvas";
 import { MimicEditorInspector } from "../../components/mimic-editor/inspector";
 import { MimicEditorPalette } from "../../components/mimic-editor/palette";
@@ -29,6 +35,14 @@ import { canManageMimicLayouts } from "../../lib/admin-access";
 import { ApiError } from "../../lib/api-error";
 import { apiErrorMessage } from "../../lib/api-error-message";
 import { mimicViewFor } from "../../lib/mimic";
+import {
+  addClassicItem,
+  classicKeyEdit,
+  classicWarnings,
+  deleteClassic,
+  duplicateClassicItem,
+  type ClassicSelection,
+} from "../../lib/mimic-classic-editor";
 import { layoutWarnings } from "../../lib/mimic-editor-warnings";
 import { catalogOrgSymbols } from "../../lib/mimic-symbols";
 import {
@@ -159,7 +173,7 @@ function StoredLayoutEditor({ layoutId }: { layoutId: string }) {
   }, [layoutQ.data, version]);
 
   const saveM = useMutation({
-    mutationFn: (layout: EditorLayout) => replaceMimicLayout(layoutId, { ...toWriteBody(layout), version: version ?? 1 }),
+    mutationFn: (layout: EditorLayout) => replaceMimicLayout(layoutId, { ...toWriteBody(layout, layoutQ.data?.classic ?? (layoutQ.data?.classicUnreadable === true ? "unreadable" : null)), version: version ?? 1 }),
     onSuccess: async (saved: MimicLayoutDto) => {
       setVersion(saved.version);
       setStale(false);
@@ -293,6 +307,19 @@ function LayoutEditor({
   // F4.308 (ADR 0081 Amendment 2 decision 5) — while the preview is on, the editor is read-only.
   const [preview, setPreview] = useState<PreviewChoice | null>(null);
   const previewOn = preview !== null;
+  // F4.427 (ADR 0145, proposed): a layout with a classic drawing is edited as one. The selection
+  // counts only while its item or pipe exists, so an undo cannot leave a stale one behind.
+  const { classic } = state.layout;
+  const [classicPick, setClassicPick] = useState<ClassicSelection | null>(null);
+  const classicList = classicPick === null || classic === undefined ? [] : classicPick.kind === "item" ? classic.items : classic.pipes;
+  const classicSelected = classicList.some((c) => c.key === classicPick?.key) ? classicPick : null;
+  const editClassic = (edit: (layout: EditorLayout) => EditorLayout): void => dispatch({ type: "edit", edit });
+  /** An edit that makes an item: runs once here, so the new key can be selected. */
+  function addAndSelect({ layout, key }: { readonly layout: EditorLayout; readonly key: string | null }): void {
+    if (key === null) return;
+    editClassic(() => layout);
+    setClassicPick({ kind: "item", key });
+  }
   // F4.308 review M1 — the preview read and its live overlay live HERE, so both cards and the
   // toolbar stay mounted in every mode (focus is kept on a pick). The socket opens only while a
   // group is chosen (`useSiteLiveReadings`' `enabled`); a new group is a new socket key.
@@ -330,18 +357,37 @@ function LayoutEditor({
       const target = event.target instanceof HTMLElement ? event.target : null;
       const action = keyboardAction(
         { key: event.key, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey, target },
-        state,
+        classic === undefined ? state : { ...state, selected: null },
       );
-      if (action !== null) {
+      const typing = target !== null && target.closest("input, select, textarea") !== null;
+      const edit = action !== null || typing || classicSelected === null || event.ctrlKey || event.metaKey ? null : classicKeyEdit(event, classicSelected);
+      if (action !== null || edit !== null) {
         event.preventDefault();
-        dispatch(action);
+        dispatch(action ?? { type: "edit", edit: edit ?? ((l) => l) });
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [state, previewOn]);
+  }, [state, previewOn, classic, classicSelected]);
 
-  const warnings = useMemo(() => layoutWarnings(state.layout), [state.layout]);
+  const classicUnreadable = saved?.classicUnreadable === true;
+  const pointsQ = useQuery({
+    queryKey: ["admin", "point-keys", "true"],
+    queryFn: () => fetchAdminPointKeys("true"),
+    enabled: classic !== undefined,
+  });
+  const warnings = useMemo(
+    () =>
+      state.layout.classic === undefined
+        ? [
+            ...(classicUnreadable
+              ? [{ key: "classic-unreadable", text: "This layout's stored classic drawing cannot be read, so its cards are shown. Saving removes that drawing." }]
+              : []),
+            ...layoutWarnings(state.layout),
+          ]
+        : classicWarnings(state.layout, pointsQ.data === undefined ? null : new Set(pointsQ.data.items.map((p) => p.code))),
+    [state.layout, pointsQ.data, classicUnreadable],
+  );
   const selected = state.selected === null ? null : (state.layout.nodes.find((n) => n.key === state.selected) ?? null);
 
   const unsaved = previewOn && saved !== null && hasUnsavedEdits(state.layout, saved);
@@ -397,6 +443,20 @@ function LayoutEditor({
           <p role="status" className="text-xs text-ink-muted">
             Preview is read-only. Turn it off to edit.
           </p>
+        ) : classic !== undefined ? (
+          <ClassicPalette
+            onAdd={(item) => addAndSelect(addClassicItem(state.layout, item))}
+            drawing={pipeMode}
+            onToggleDrawing={() => setPipeMode((on) => !on)}
+            canUndo={state.past.length > 0}
+            canRedo={state.future.length > 0}
+            onUndo={() => dispatch({ type: "undo" })}
+            onRedo={() => dispatch({ type: "redo" })}
+            canDelete={classicSelected !== null}
+            onDelete={() => classicSelected !== null && editClassic((l) => deleteClassic(l, classicSelected))}
+            canDuplicate={classicSelected?.kind === "item"}
+            onDuplicate={() => classicSelected !== null && addAndSelect(duplicateClassicItem(state.layout, classicSelected.key))}
+          />
         ) : (
           <MimicEditorPalette
             onAddUnit={(symbol, label) => dispatch({ type: "add-unit", symbol, label })}
@@ -417,10 +477,29 @@ function LayoutEditor({
       </SectionCard>
       <SectionCard title={state.layout.name} bodyClassName="p-3 space-y-3">
         {toolbar}
-        {!previewOn ? (
+        {previewOn ? null : <ClassicStart layout={state.layout} onEdit={editClassic} />}
+        {!previewOn && classic !== undefined ? (
+          <ClassicCanvas
+            layout={state.layout}
+            dispatch={dispatch}
+            selected={classicSelected}
+            onSelect={setClassicPick}
+            drawing={pipeMode}
+            onDrawingDone={() => setPipeMode(false)}
+          />
+        ) : !previewOn ? (
           <MimicEditorCanvas state={state} dispatch={dispatch} pipeMode={pipeMode} orgSymbols={orgSymbols} />
         ) : previewGroupId === null ? (
           <p className="text-sm text-ink-muted">Choose a site and an asset group to preview the saved layout.</p>
+        ) : previewEntry?.layout.classic !== undefined ? (
+          <ClassicPreviewCanvas
+            entry={previewEntry}
+            drawing={previewEntry.layout.classic}
+            readings={previewReadings}
+            stateMaps={previewStateMaps}
+            selected={previewKey}
+            onSelect={(key) => setPreviewPick({ groupId: previewGroupId, key })}
+          />
         ) : previewEntry !== undefined ? (
           <MimicPreviewCanvas
             entry={previewEntry}
@@ -451,6 +530,14 @@ function LayoutEditor({
             }
             readings={previewReadings}
             stateMaps={previewStateMaps}
+          />
+        ) : classic !== undefined ? (
+          <ClassicInspector
+            layout={state.layout}
+            selected={classicSelected}
+            onEdit={editClassic}
+            onLayoutChange={(patch) => dispatch({ type: "update-layout", patch })}
+            organization={organization}
           />
         ) : (
           <MimicEditorInspector

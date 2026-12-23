@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { MimicNodeDto, PointKeyStateMapDto } from "@bms/shared";
+import type { MimicClassicDrawing, MimicNodeDto, PointKeyStateMapDto } from "@bms/shared";
 import type { MimicGlyphSet } from "@bms/shared/contracts";
 
 import type { SiteLiveReadings } from "../../hooks/use-site-live-readings";
 import type { MimicGeometry } from "../../lib/mimic-geometry";
 import type { WidgetStatus } from "../../lib/widget-catalog";
+import { ClassicDiagram } from "./mimic-classic-diagram";
 import { MimicExpandDialog } from "./mimic-expand-dialog";
 import { MimicScene } from "./mimic-scene";
 import { WidgetFrame } from "./widget-frame";
@@ -34,6 +35,11 @@ type MimicWidgetProps = {
   motion?: boolean;
   /** `F4.345` (ADR 0121 decision 5) — the widget's glyph set, on the tile and in the Expand dialog alike. */
   glyphSet?: MimicGlyphSet;
+  /**
+   * `F4.427` (ADR 0145, proposed) — a classic-SCADA drawing, on the tile and in the Expand dialog
+   * alike. It replaces the unit cards; `geometry` still decides whether there is something to draw.
+   */
+  classic?: MimicClassicDrawing;
 };
 
 /**
@@ -80,6 +86,7 @@ export function MimicWidget({
   expandable = false,
   motion = false,
   glyphSet,
+  classic,
 }: MimicWidgetProps) {
   const [open, setOpen] = useState(false);
   const expandRef = useRef<HTMLButtonElement>(null);
@@ -116,30 +123,38 @@ export function MimicWidget({
     >
       <div className="relative min-h-0 flex-1">
         <div className="absolute inset-0">
-          <MimicScene
-            title={title}
-            geometry={geometry}
-            nodes={nodes}
-            readings={readings}
-            stateMaps={stateMaps}
-            compact={compact}
-            motion={motion}
-            glyphSet={glyphSet}
-          />
+          {classic !== undefined ? (
+            <ClassicDiagram title={title} drawing={classic} nodes={nodes} readings={readings} motion={motion} stateMaps={stateMaps} />
+          ) : (
+            <MimicScene
+              title={title}
+              geometry={geometry}
+              nodes={nodes}
+              readings={readings}
+              stateMaps={stateMaps}
+              compact={compact}
+              motion={motion}
+              glyphSet={glyphSet}
+            />
+          )}
         </div>
       </div>
       {canExpand && open ? (
         // Owner Q1 (2026-11-07): the full view draws the value rows even for a `compact` tile.
         <MimicExpandDialog title={title} onClose={close}>
-          <MimicScene
-            title={title}
-            geometry={geometry}
-            nodes={nodes}
-            readings={readings}
-            stateMaps={stateMaps}
-            motion={motion}
-            glyphSet={glyphSet}
-          />
+          {classic !== undefined ? (
+            <ClassicDiagram title={title} drawing={classic} nodes={nodes} readings={readings} motion={motion} stateMaps={stateMaps} />
+          ) : (
+            <MimicScene
+              title={title}
+              geometry={geometry}
+              nodes={nodes}
+              readings={readings}
+              stateMaps={stateMaps}
+              motion={motion}
+              glyphSet={glyphSet}
+            />
+          )}
         </MimicExpandDialog>
       ) : null}
     </WidgetFrame>

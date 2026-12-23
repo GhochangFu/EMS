@@ -4,7 +4,7 @@
  *
  * JSX-owned markup paints with role classes (`fill-accent`, `stroke-ink-hint`). A surface a
  * library paints — ECharts, Leaflet, the CodeMirror theme — cannot take a class, so it reads the
- * 52 roles here, as `rgb(r, g, b)` strings resolved from the `--role` custom properties on
+ * 65 roles here, as `rgb(r, g, b)` strings resolved from the `--role` custom properties on
  * `<html>`. That read happens in this file only (`tests/f3.65c-theme-gates.test.ts` G3), and the
  * role list is `index.css`'s light block exactly (G1).
  *
@@ -23,7 +23,7 @@ export const THEME_STORAGE_KEY = "bms.theme";
  */
 export const PROFILE_STORAGE_KEY = "bms.profile";
 
-/** The 52 roles of `index.css`, in its order. */
+/** The 65 roles of `index.css`, in its order. */
 export const ROLE_NAMES = [
   "canvas",
   "surface",
@@ -77,6 +77,19 @@ export const ROLE_NAMES = [
   "ok",
   "ok-strong",
   "accent-on-chrome",
+  "scada-run",
+  "scada-stop",
+  "scada-trip",
+  "scada-motor",
+  "scada-unknown",
+  "scada-process",
+  "scada-process-deep",
+  "scada-chlorine",
+  "scada-sludge",
+  "scada-decant",
+  "scada-water",
+  "scada-liquor",
+  "scada-plate",
 ] as const;
 
 export type RoleName = (typeof ROLE_NAMES)[number];
@@ -113,6 +126,19 @@ export const FIXED_ROLES = [
   "simulated-ink",
   "ok",
   "ok-strong",
+  "scada-run",
+  "scada-stop",
+  "scada-trip",
+  "scada-motor",
+  "scada-unknown",
+  "scada-process",
+  "scada-process-deep",
+  "scada-chlorine",
+  "scada-sludge",
+  "scada-decant",
+  "scada-water",
+  "scada-liquor",
+  "scada-plate",
 ] as const satisfies readonly RoleName[];
 
 /** `F4.310` — the roles a colour profile sets: every role that is not in {@link FIXED_ROLES}. */

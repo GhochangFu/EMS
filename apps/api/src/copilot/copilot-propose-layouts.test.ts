@@ -17,6 +17,7 @@ describe("F3.87 PR 5 — the layout proposals (Amendment 3 A2, owner rulings Q4 
   it("gives a stale replace keeping a retired role the 409 sentence, not the role sentence", () => L.aStaleReplaceKeepingARetiredRoleGetsTheStaleSentence());
   it("re-throws a non-HTTP error on a replace keeping a retired role", () => L.aReplaceKeepingARetiredRoleRethrowsADatabaseError());
   it("refuses a layout when the tool set has no layouts service", () => L.aLayoutWithoutTheServiceIsRefused());
+  it("refuses a layout that clears a classic drawing", () => L.aLayoutThatClearsADrawingIsRefused());
   it("refuses a baseline the model sends itself", () => L.aModelSentBaselineIsRefused());
 });
 

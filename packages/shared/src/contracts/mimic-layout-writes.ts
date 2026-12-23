@@ -3,6 +3,7 @@ import { z } from "zod";
 import { CATALOG_CODE_MESSAGE, CATALOG_CODE_PATTERN } from "../constants";
 import { isOrgLibraryKey, libraryOfSymbol, mimicSymbolLibrary } from "../mimic-symbol-libraries";
 import { MIMIC_HEADLINE_POINTS } from "./mimic";
+import { mimicClassicDrawingSchema, mimicClassicPointKeys } from "./mimic-classic";
 import {
   MIMIC_LAYOUT_BOUNDS,
   MIMIC_LAYOUT_NODE_KEY,
@@ -141,6 +142,12 @@ const layoutFields = {
    * or `org.<code>`; whether that organization library exists is the service's check.
    */
   symbolLibraries: z.array(mimicSymbolLibrarySelectionSchema).min(1).default(["core"]),
+  /**
+   * `F4.427` (ADR 0145, proposed) — the classic drawing. `null` clears it. An ABSENT field keeps the
+   * stored one, unlike every field above: a client that does not know the field (the copilot reads
+   * and writes nodes and pipes only) must not delete a drawing by saving a label.
+   */
+  classic: mimicClassicDrawingSchema.nullable().optional(),
 };
 
 type LayoutBody = {
@@ -149,6 +156,7 @@ type LayoutBody = {
   symbolLibraries: readonly string[];
   nodes: Array<{ key: string; kind: string; symbol?: string | null; x: number; y: number; w: number; h: number }>;
   pipes: Array<{ fromKey: string; toKey: string }>;
+  classic?: z.infer<typeof mimicClassicDrawingSchema> | null;
 };
 
 /**
@@ -230,12 +238,27 @@ function refineLayoutBody(body: LayoutBody, ctx: z.RefinementCtx): void {
     }
     seen.add(id);
   });
+
+  // `F4.427`: every unit the drawing reads is a unit of this layout. It may still wait for its role
+  // (a drawing started from a sample view): it reads "no data" until it has one.
+  if (body.classic == null) return;
+  const units = new Set(body.nodes.flatMap((node) => (node.kind === "unit" ? [node.key] : [])));
+  for (const unit of mimicClassicPointKeys(body.classic).keys()) {
+    if (!units.has(unit)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["classic"],
+        message: `The drawing reads "${unit}", which is not a unit of this layout`,
+      });
+    }
+  }
 }
 
 const LAYOUT_BODY_RULES =
   "Node keys are unique; every node lies inside canvasW x canvasH; a pipe joins two " +
   "different unit keys of this body, and appears once; symbolLibraries names each library " +
-  "once, and every unit's symbol belongs to one of them.";
+  "once, and every unit's symbol belongs to one of them. A classic drawing reads only units of " +
+  "this layout; an absent `classic` keeps the stored drawing and null clears it.";
 
 /** `POST /api/v1/mimic-layouts`. `organizationId` names the owner (owner ruling OQ3). */
 export const createMimicLayoutBodySchema = z

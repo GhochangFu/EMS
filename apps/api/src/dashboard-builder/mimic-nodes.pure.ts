@@ -9,6 +9,7 @@ import {
   type MimicPresetNode,
   type PointKeyStateMapDto,
 } from "@bms/shared";
+import { mimicClassicPointKeys } from "@bms/shared";
 
 import { telemetryFreshnessAt } from "../telemetry/telemetry-freshness";
 
@@ -39,6 +40,8 @@ export interface LayoutNodeRow {
   name: string;
   canvas_w: number;
   canvas_h: number;
+  /** `F4.427` (0166): the stored classic drawing, `null` when the layout draws unit cards. */
+  classic: unknown;
   key: string | null;
   kind: string | null;
   symbol: string | null;
@@ -199,13 +202,18 @@ export function presetRoledNodes(preset: MimicPreset): ResolvableNode[] {
  * A layout's units that carry a role, in the layout's node order — the nodes a read resolves —
  * each with its stored `fan_out` (`F3.74` plan D3b), so a layout unit fans out exactly as a
  * preset node does (ADR 0081 decision 6).
+ *
+ * `F4.427` (ADR 0145): on a layout with a classic drawing, a unit the drawing reads lists every point
+ * the drawing names for it, so its states and plate rows are live whatever the headline points are.
  */
 export function roledUnits(layout: MimicLayoutGeometryDto | undefined): ResolvableNode[] {
-  return (layout?.nodes ?? []).flatMap((node) =>
-    node.kind === "unit" && node.roleCode !== null
-      ? [{ key: node.key, label: node.label, roleCode: node.roleCode, fanOut: node.fanOut, pointKeys: node.pointKeys }]
-      : [],
-  );
+  const drawn = layout?.classic === undefined ? undefined : mimicClassicPointKeys(layout.classic);
+  return (layout?.nodes ?? []).flatMap((node) => {
+    if (node.kind !== "unit" || node.roleCode === null) return [];
+    const read = drawn?.get(node.key) ?? [];
+    const pointKeys = read.length > 0 ? read : node.pointKeys;
+    return [{ key: node.key, label: node.label, roleCode: node.roleCode, fanOut: node.fanOut, pointKeys }];
+  });
 }
 
 /**
