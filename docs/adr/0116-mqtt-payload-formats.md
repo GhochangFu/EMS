@@ -197,3 +197,99 @@ the repo ships.
   discovery, the asset template mapping and the owner's commit follow.
 - **AGENTS.md:** no §6 item moves. A later `chore(agents):` sweep may index
   this ADR (§10.1).
+
+## Amendment 1 — one plant in one message: frames, status bits, invalid numbers and a larger format (`F4.425`) (2026-12-23)
+
+**Status: accepted — 2026-12-23** (owner, in chat: "Accept"; proposed the same
+day). Drafted against `main` at `79ba0f86`.
+Raised by the agent while checking whether the Shuklaganj 5 MLD sewage
+treatment plant can move to `bms.demosites.co.in`. The owner ruled "Do the
+small build" and "Build it in the cloud" in chat on 2026-12-23. Everything
+else below is a drafter call that the owner's acceptance approves.
+
+No dependency, no table, no column, no role and no `GRANT`. Nothing moves out
+of AGENTS.md §6.
+
+### Facts the amendment rests on
+
+The plant publishes one topic about every 60 s. Messages captured on
+2026-12-23 show one shape:
+
+- The root is an array of **8 frames**, `{ Time, Data, TagName, addrStart }`.
+  All 8 belong to one plant. `Data` holds decoded numbers, not register pairs.
+- `TagName` is generic (`NOC_DATA_BOP_BOOL`, `NOC_DATA_SBR_REAL`, …). It names
+  a block, not a device, so it is no use as a globally unique `rtu_code`.
+- Two frames pack **16 on/off states in each number** (60 words).
+- Every message parsed holds a bare **`-nan`** (the power factor of an idle
+  transformer). Some also hold a number cut after its point,
+  **`2199023255552.`**. Neither is JSON.
+- The register list names about 700 signals.
+
+Against that, today:
+
+- `decodeDeclarative` calls `JSON.parse`, so one bad number drops the whole
+  message as `not-json`.
+- With `root: array`, each element is its own record, and every reading is
+  applied to every element. No reading can name the element it belongs to.
+- `rtus_mqtt_topic_idx` is unique: one RTU per topic.
+- No reading source reads one bit of a number.
+- `MQTT_PAYLOAD_FORMAT_READINGS_CAP` is 128, and
+  `MQTT_DISCOVERY_MAX_KEYS_PER_DEVICE` is 500.
+
+### Decision
+
+1. **A third root, `frames`.** The message is an array and becomes **one**
+   record for one RTU. The device key is the **topic** (R5); `deviceKey` is
+   refused with this root. The definition carries
+   `frames: { name: <path>, start?: <path> }`, the paths inside an element
+   that hold the frame's name and its start address. Each reading names its
+   `frame`, and its path is read inside that element only.
+   - A frame that is absent omits its readings. The other frames still count.
+   - If two elements have the same name, the first is used.
+   - The cap of 64 elements stays.
+   - `rtus_mqtt_topic_idx` and the `F1.7` topic check do not change.
+2. **A start-address guard.** A reading may state `start`, the address its
+   index was mapped against. If the frame reports another start, the reading
+   is **omitted**, not taken from the wrong place. The sender is expected to
+   correct one block's start address, and a silent shift would store wrong
+   values under right names. A reading with `start` needs `frames.start`.
+3. **A bit reading.** A new source
+   `bit: { path, index, bit }`, `bit` 0–15 with 0 the least significant,
+   yields `0` or `1`. An element that is not a 16-bit integer yields `null`,
+   as a register reading does. It works with every declarative root.
+4. **Invalid numbers, opt-in.** A definition may set
+   `invalidNumbers: "null"`; absent, parsing stays strict. Only when
+   `JSON.parse` fails, a small scanner replaces, **outside strings**, the
+   tokens `nan`, `inf` and `infinity` (any case, optional sign) and a number
+   that ends at its decimal point with `null`, then parses once more. A cut
+   number becomes `null` because its lost digits are unknown. Any other
+   syntax error is still `not-json`. The scanner is linear in the message
+   length, and the `MAX_PAYLOAD_BYTES` check stays before it.
+5. **Caps.** A `frames` definition may hold **1,024** readings. `object`,
+   `array` and `binary` stay at 128. The discovery limit per device rises from
+   500 to 1,024; the 5,000 total stays.
+6. **Time.** The plant's `Time` is `DD/MM/YYYY HH:MM:SS` in local time, which
+   no unit covers. This format leaves `time` out, so the arrival time is used
+   (ADR 0061). For `frames`, `time` is read from the first element. A
+   local-time text unit is not built now.
+7. **Everything that takes a definition takes the new parts:** the ingest
+   adapter, discovery, the admin routes and test box, and the copilot's
+   payload-format tools, all through the one shared schema and
+   `decodeMqttPayload`. The plan checks each surface that lists readings with
+   a 1,024-reading format, and each onboarding-draft limit with about 700
+   points on one RTU.
+8. **No seeded format.** The plant's format is data. The global admin creates
+   it in the Payload formats page. The build adds no migration. Tests use a
+   shortened sample with invented values, not a captured message.
+
+### Consequences
+
+- Stored definitions keep their meaning: every new part is optional, and the
+  BCPL, PHE and WBLDC golden samples must pass unchanged.
+- A plant that sends all its equipment in one message is one RTU with many
+  assets. If that topic stops, all its points go stale together.
+- About 700 signals each minute is about 1 million rows a day, twice the demo
+  host's usual 500,000. Which signals to import is decided at onboarding.
+- Ingest and discovery parse untrusted bytes, so the build goes through
+  `security-reviewer`.
+- **AGENTS.md:** a later `chore(agents):` sweep may index this amendment.
