@@ -7,6 +7,7 @@ import {
   flows,
   IDLE_BLOWER,
   IDLE_PUMP,
+  IDLE_PUMP_NO_MODE,
   label,
   LEVEL,
   liveTank,
@@ -18,6 +19,7 @@ import {
   POINT,
   RUN_BLOWER,
   RUN_PUMP,
+  RUN_PUMP_NO_MODE,
   view,
 } from "./build";
 
@@ -91,8 +93,8 @@ export const CHLORINATION = view({
     "stp-blower-2": IDLE_BLOWER,
     "stp-pump-1": RUN_PUMP,
     "stp-pump-2": IDLE_PUMP,
-    "stp-pump-5": RUN_PUMP,
-    "stp-pump-6": IDLE_PUMP,
+    "stp-pump-5": RUN_PUMP_NO_MODE,
+    "stp-pump-6": IDLE_PUMP_NO_MODE,
     "stp-level-1": { [POINT.level]: 2.6 },
     "stp-level-switch-1": { [POINT.high]: 0 },
     "stp-flow-1": { [POINT.flow]: 251.8 },

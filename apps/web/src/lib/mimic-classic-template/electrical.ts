@@ -139,8 +139,9 @@ export const ELECTRICAL = view({
     "dg-breaker": { ...OPEN_BREAKER, breaker_trip: 1 },
     "lt-panel": { ...meterOf(OUTPUT, 415, 137.9), ...PHASE_VOLTS, ...CLOSED_BREAKER },
     "stp-dg-2": { dg_status: 0, dg_trip: 0 },
-    ...Object.fromEntries([1, 2].map((n) => [`stp-ups-${n}`, { ups_status: 1, ups_trip: 0, battery_low: 0, mains_fail: 0, on_battery: 0, on_line_mode: 1 }])),
-    "stp-ups-3": { ups_status: 1, ups_trip: 0, battery_low: 0 },
+    ...Object.fromEntries([2, 3].map((n) => [`stp-ups-${n}`, { ups_status: 1, ups_trip: 0, battery_low: 0, mains_fail: 0, on_battery: 0, on_line_mode: 1 }])),
+    // The main UPS has no point for the last three rows: they show a dash.
+    "stp-ups-1": { ups_status: 1, ups_trip: 0, battery_low: 0 },
     ...Object.fromEntries(
       [1, 2, 3, 4].map((n) => [
         `stp-motor-${n}`,

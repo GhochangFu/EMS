@@ -325,7 +325,8 @@ widget. A test holds that every listed role has an item
    stopped green, with the legend in every diagram (decision 16). The product
    palette stays a choice in the drawing.
 2. **`remote_selected` and `auto_manual_state`.** What do 0 and 1 mean?
-   The samples assume 0 = local and 0 = manual. **Not confirmed.**
+   The samples assume 0 = local and 0 = manual. One plant's
+   live values fit that, which is evidence, not proof: **its vendor should confirm.**
 3. **Idle blue. Answered by the owner, 2026-12-23: as drawn.** The units the old
    screens draw blue when idle stay blue; the legend names them.
 4. **Opening and closing.** A plant without such points can never light those

@@ -103,3 +103,12 @@ export function noViewNamesAPlace(): void {
   const said = CLASSIC_TEMPLATE.flatMap((v) => v.drawing.items.flatMap((i) => (i.type === "plate" ? [i.tag] : i.type === "arrow" || i.type === "text" ? [i.text] : [i.label])));
   expect(said.filter((t) => t !== undefined && /\briver\b|\b[A-Z]{2,5}-?1\d{2}[A-Z]?\b/i.test(t))).toEqual([]);
 }
+
+/** What the imported plant has: the main UPS lacks three points, and two pump pairs have no auto/manual point. */
+export function theSamplesHoldOnlyThePointsTheAssetsHave(): void {
+  const points = (slug: string, unit: string): string[] => Object.keys(viewOf(slug).sample[unit.replace(/-/g, "_")] ?? {}).sort();
+  expect(points("electrical", "stp-ups-1")).toEqual(["battery_low", "ups_status", "ups_trip"]);
+  for (const n of [2, 3]) expect(points("electrical", `stp-ups-${n}`)).toEqual(expect.arrayContaining(["mains_fail", "on_battery", "on_line_mode"]));
+  for (const slug of ["sludge", "chlorination"])
+    for (const n of [5, 6]) expect(points(slug, `stp-pump-${n}`)).toEqual(["pump_status", "pump_trip", "remote_selected"]);
+}
