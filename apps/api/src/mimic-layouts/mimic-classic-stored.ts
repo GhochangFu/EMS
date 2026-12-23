@@ -2,7 +2,7 @@ import type { MimicClassicDrawing } from "@bms/shared";
 import { mimicClassicDrawingSchema } from "@bms/shared";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — a layout's stored classic drawing, re-checked on the way out (the
+ * `F4.427` / ADR 0145 — a layout's stored classic drawing, re-checked on the way out (the
  * `orgSymbolsOf` rule). A document the contract refuses is dropped and `warn`ed by layout id only,
  * so the layout still draws its unit cards; the stored content never reaches a log line.
  */

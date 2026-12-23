@@ -2,7 +2,7 @@ import { expect } from "vitest";
 
 import { movePoint, moveRun, removePoint, tidyRoute, type RoutePoint } from "./mimic-classic-route";
 
-/** `F4.427` / ADR 0145 (proposed) — a pipe's route. Entry point: `mimic-classic-route.test.ts` (ADR 0014). */
+/** `F4.427` / ADR 0145 — a pipe's route. Entry point: `mimic-classic-route.test.ts` (ADR 0014). */
 const route = (...xy: number[]): RoutePoint[] => Array.from({ length: xy.length / 2 }, (_, i) => ({ x: xy[i * 2] ?? 0, y: xy[i * 2 + 1] ?? 0 }));
 const L = route(0, 0, 100, 0, 100, 50, 200, 50);
 

@@ -36,7 +36,7 @@ type MimicWidgetProps = {
   /** `F4.345` (ADR 0121 decision 5) — the widget's glyph set, on the tile and in the Expand dialog alike. */
   glyphSet?: MimicGlyphSet;
   /**
-   * `F4.427` (ADR 0145, proposed) — a classic-SCADA drawing, on the tile and in the Expand dialog
+   * `F4.427` (ADR 0145) — a classic-SCADA drawing, on the tile and in the Expand dialog
    * alike. It replaces the unit cards; `geometry` still decides whether there is something to draw.
    */
   classic?: MimicClassicDrawing;

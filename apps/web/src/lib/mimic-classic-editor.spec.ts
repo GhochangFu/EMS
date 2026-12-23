@@ -31,7 +31,7 @@ import {
 import { CLASSIC_TEMPLATE } from "./mimic-classic-template";
 import { editorReducer, emptyEditorLayout, initialEditorState, toWriteBody, type EditorLayout } from "./mimic-editor";
 
-/** `F4.427` / ADR 0145 (proposed) — the builder's edits. Entry point: `mimic-classic-editor.test.ts` (ADR 0014). */
+/** `F4.427` / ADR 0145 — the builder's edits. Entry point: `mimic-classic-editor.test.ts` (ADR 0014). */
 const blank = (): EditorLayout => startBlankClassic({ ...emptyEditorLayout(), name: "Plant", slug: "plant" });
 const drawing = (layout: EditorLayout): MimicClassicDrawing => {
   if (layout.classic === undefined) throw new Error("no classic drawing");

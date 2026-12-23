@@ -11,7 +11,7 @@ type ClassicStartProps = { layout: EditorLayout; onEdit: (edit: (layout: EditorL
 const BUTTON = "surface-button px-2 py-1 text-xs disabled:opacity-50";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the drawing-style switch over the canvas: unit cards, a blank
+ * `F4.427` / ADR 0145 — the drawing-style switch over the canvas: unit cards, a blank
  * classic drawing, or one of the sample views. Every choice is one edit, so Undo takes it back.
  */
 export function ClassicStart({ layout, onEdit }: ClassicStartProps) {

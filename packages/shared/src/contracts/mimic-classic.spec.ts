@@ -2,7 +2,7 @@ import { mimicClassicDrawingSchema, mimicClassicPointKeys } from "./mimic-classi
 import { putMimicLayoutBodySchema } from "./mimic-layout-writes";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the classic drawing contract. Assertions live here;
+ * `F4.427` / ADR 0145 — the classic drawing contract. Assertions live here;
  * `mimic-classic.test.ts` is the Vitest entry point (ADR 0014).
  */
 function assert(condition: boolean, message: string): void {

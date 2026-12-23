@@ -182,7 +182,7 @@ const ROLE_HEX: Record<string, { light: string; dark: string }> = {
   ok: { light: "#00A651", dark: "#3DCD58" },
   "ok-strong": { light: "#007C3C", dark: "#65D77A" },
   "accent-on-chrome": { light: "#00A651", dark: "#3DCD58" },
-  // F4.427 (ADR 0145, proposed): the classic mimic's fixed colours.
+  // F4.427 (ADR 0145): the classic mimic's fixed colours.
   "scada-run": { light: "#D62828", dark: "#D62828" },
   "scada-stop": { light: "#008239", dark: "#008239" },
   "scada-trip": { light: "#FACC15", dark: "#FACC15" },

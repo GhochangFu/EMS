@@ -353,7 +353,7 @@ type ClassicEquipmentProps = {
 };
 
 /**
- * `F4.427` / ADR 0145 (proposed) — one frameless equipment item: its artwork, its state letter,
+ * `F4.427` / ADR 0145 — one frameless equipment item: its artwork, its state letter,
  * its label and its markers (red crossed box: local; hand: manual remote; "?": the trip signal is
  * unknown; "!": an open alarm).
  *

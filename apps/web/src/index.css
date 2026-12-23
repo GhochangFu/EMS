@@ -18,7 +18,7 @@
  * `series-*` roles (ADR 0078 Amendment 4). Roles 50–52 (ADR 0078 Amendment 5, ADR 0110, F4.310):
  * `ok` and `ok-strong` carry the "OK / normal / energised" state and stay fixed in every colour
  * profile; `accent-on-chrome` is the brand colour on the dark chrome. Each copies `accent` /
- * `accent-strong` exactly, so no pixel moves. Roles 53–65 (`scada-*`, ADR 0145, proposed, F4.427)
+ * `accent-strong` exactly, so no pixel moves. Roles 53–65 (`scada-*`, ADR 0145, F4.427)
  * are the classic mimic's fixed colours: a customer legend, so no colour profile moves them.
  */
 :root {

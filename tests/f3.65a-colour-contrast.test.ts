@@ -194,7 +194,7 @@ const TEXT_PAIRS: Pair[] = [
   { fg: "warning-ink", bg: "canvas" },
   { fg: "info-ink", bg: "canvas" },
   { fg: "ok-ink", bg: "canvas" },
-  // F4.427 (ADR 0145, proposed) — the classic mimic: the state letter on a state fill, and a
+  // F4.427 (ADR 0145) — the classic mimic: the state letter on a state fill, and a
   // plate's value on its teal cell. Yellow and the unknown grey take the fixed black.
   { fg: "on-dark", bg: "scada-run" },
   { fg: "on-dark", bg: "scada-stop" },
@@ -258,7 +258,7 @@ const UI_PAIRS: Pair[] = [
   { fg: "series-6", bg: "surface" },
   { fg: "series-7", bg: "surface" },
   { fg: "series-8", bg: "surface" },
-  // F4.427 (ADR 0145 decision 13, proposed) — the classic mimic's pipes and fluids. A pale fill's
+  // F4.427 (ADR 0145 decision 13) — the classic mimic's pipes and fluids. A pale fill's
   // pair is its `ink` edge, which also carries a tank's label. Yellow (`trip`, `chlorine`) cannot
   // hold it in dark: there its black letter is the pair, above.
   { fg: "ink", bg: "scada-water" },

@@ -144,7 +144,7 @@ export default {
       "series-6": "rgb(var(--series-6) / <alpha-value>)",
       "series-7": "rgb(var(--series-7) / <alpha-value>)",
       "series-8": "rgb(var(--series-8) / <alpha-value>)",
-      // F4.427 (ADR 0145, proposed): the classic mimic's fixed colours.
+      // F4.427 (ADR 0145): the classic mimic's fixed colours.
       "scada-run": "rgb(var(--scada-run) / <alpha-value>)",
       "scada-stop": "rgb(var(--scada-stop) / <alpha-value>)",
       "scada-trip": "rgb(var(--scada-trip) / <alpha-value>)",

@@ -10,7 +10,7 @@ import { useAuthStore } from "../../stores/auth-store";
 import { MimicWidgetLive } from "./mimic-widget-live";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — a stored classic drawing on the live widget, and through the
+ * `F4.427` / ADR 0145 — a stored classic drawing on the live widget, and through the
  * builder's form. The card path's own cases stay in `mimic-widget-live.spec.tsx`, unedited.
  */
 const mocks = vi.hoisted(() => ({ fetchDashboardMimicNodes: vi.fn() }));

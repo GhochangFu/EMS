@@ -54,7 +54,7 @@ export function MimicWidgetLive({ widget, dashboardId }: MimicWidgetLiveProps) {
   const view = useMemo(() => mimicViewFor(entry, resolvedAt), [entry, resolvedAt]);
   const readings = useSiteLiveReadings(widget.id, view, query.dataUpdatedAt);
   const geometry = useMemo(() => geometryFor(entry, widget.config), [entry, widget.config]);
-  // `F4.427` (ADR 0145, proposed): a layout's classic drawing replaces the cards. An absent one
+  // `F4.427` (ADR 0145): a layout's classic drawing replaces the cards. An absent one
   // leaves every line below as it was.
   const classic = entry?.source === "layout" ? entry.layout?.classic : undefined;
   const drawn = classic === undefined ? { width: geometry.width, height: geometry.height } : { width: classic.canvas.w, height: classic.canvas.h };

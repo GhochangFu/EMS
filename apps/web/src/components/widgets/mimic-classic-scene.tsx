@@ -58,7 +58,7 @@ function pipeLook(pipe: MimicClassicPipe, flow: ClassicFlowState | null): { read
 }
 
 /**
- * `F4.427` / ADR 0145 (**proposed**, a prototype for the owner's ruling) — the classic-SCADA scene.
+ * `F4.427` / ADR 0145 — the classic-SCADA scene.
  *
  * Back to front: boxes, vessels, pipes, equipment, arrows and text, plates. Every pipe's dark edge is
  * drawn before any pipe's colour, so a tee joins without a line across it. The state of an item

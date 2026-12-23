@@ -143,7 +143,7 @@ const layoutFields = {
    */
   symbolLibraries: z.array(mimicSymbolLibrarySelectionSchema).min(1).default(["core"]),
   /**
-   * `F4.427` (ADR 0145, proposed) — the classic drawing. `null` clears it. An ABSENT field keeps the
+   * `F4.427` (ADR 0145) — the classic drawing. `null` clears it. An ABSENT field keeps the
    * stored one, unlike every field above: a client that does not know the field (the copilot reads
    * and writes nodes and pipes only) must not delete a drawing by saving a label.
    */

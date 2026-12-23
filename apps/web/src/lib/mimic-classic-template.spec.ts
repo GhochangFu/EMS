@@ -6,7 +6,7 @@ import { startFromTemplate } from "./mimic-classic-editor";
 import { CLASSIC_TEMPLATE, classicRoleItems } from "./mimic-classic-template";
 import { emptyEditorLayout, toWriteBody } from "./mimic-editor";
 
-/** `F4.427` / ADR 0145 (proposed) — the seven sample views. Entry point: `mimic-classic-template.test.ts` (ADR 0014). */
+/** `F4.427` / ADR 0145 — the seven sample views. Entry point: `mimic-classic-template.test.ts` (ADR 0014). */
 const range = (role: string, count: number): string[] => Array.from({ length: count }, (_, i) => `${role}-${i + 1}`);
 
 /** Every role today's seven drawings read, per dashboard tab, and each tab's size in cells. Written by hand, never from the views. */

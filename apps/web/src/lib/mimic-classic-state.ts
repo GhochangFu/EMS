@@ -1,7 +1,7 @@
 import type { BreakerState, MimicClassicBinding, MimicClassicFlow, MimicClassicLampCode, MimicClassicSignal, MimicOpenAlarm } from "@bms/shared";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — what a classic item's points say, as pure functions.
+ * `F4.427` / ADR 0145 — what a classic item's points say, as pure functions.
  *
  * One rule stands above the rest: a missing, stale or non-0/1 sample is unknown, and an unknown
  * run signal or limit answers `no-data`, never `stopped`, `running`, `open` or `closed`.

@@ -8,7 +8,7 @@ import type { CreateMimicLayoutBody, JwtPayload, MimicClassicDrawing, MimicLayou
 import { CLASSIC_UNIT_REMOVED_MESSAGE, CLASSIC_UNREADABLE_MESSAGE, MimicLayoutsService } from "./mimic-layouts.service";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — a classic drawing on `MimicLayoutsService`'s write and read paths,
+ * `F4.427` / ADR 0145 — a classic drawing on `MimicLayoutsService`'s write and read paths,
  * against a real database and real row security. `mimic-layouts.service.classic.integration.test.ts`
  * is the Vitest entry point (ADR 0014) and owns the pools and the cleanup.
  */

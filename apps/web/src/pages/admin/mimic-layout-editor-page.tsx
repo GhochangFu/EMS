@@ -307,7 +307,7 @@ function LayoutEditor({
   // F4.308 (ADR 0081 Amendment 2 decision 5) — while the preview is on, the editor is read-only.
   const [preview, setPreview] = useState<PreviewChoice | null>(null);
   const previewOn = preview !== null;
-  // F4.427 (ADR 0145, proposed): a layout with a classic drawing is edited as one. The selection
+  // F4.427 (ADR 0145): a layout with a classic drawing is edited as one. The selection
   // counts only while its item or pipe exists, so an undo cannot leave a stale one behind.
   const { classic } = state.layout;
   const [classicPick, setClassicPick] = useState<ClassicSelection | null>(null);

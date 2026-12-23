@@ -27,7 +27,7 @@ function fluidShare(item: MimicClassicVessel, sample: ClassicSample | null | und
 }
 
 /**
- * `F4.427` / ADR 0145 (proposed) — an open tank, a hopper-bottom thickener or a covered channel:
+ * `F4.427` / ADR 0145 — an open tank, a hopper-bottom thickener or a covered channel:
  * dark walls, a grey freeboard, and the fluid at its fixed or live level. An unknown live level
  * draws no fluid and says "?", so an empty tank and a silent transmitter never look alike.
  */

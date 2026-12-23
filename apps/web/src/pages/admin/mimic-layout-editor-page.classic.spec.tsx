@@ -32,7 +32,7 @@ import type { AuthUser } from "../../stores/auth-store";
 import { MimicLayoutEditorPage, STALE_LAYOUT_BANNER } from "./mimic-layout-editor-page";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the layout editor page with a classic drawing: start one, save it,
+ * `F4.427` / ADR 0145 — the layout editor page with a classic drawing: start one, save it,
  * open it again, and the version conflict. The card editor's own claims stay in
  * `mimic-layout-editor-page.spec.tsx`, unedited. Entry: `mimic-layout-editor-page.classic.test.tsx`.
  */

@@ -55,7 +55,7 @@ function draw(mark: ClassicLegendMark): ReactNode {
 }
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the legend under every classic drawing (owner, 2026-12-23): what its
+ * `F4.427` / ADR 0145 — the legend under every classic drawing (owner, 2026-12-23): what its
  * colours, letters and marks mean. It is text beside the image, so it keeps its size when the drawing
  * is small, and it wraps; in a very low tile it scrolls and the drawing keeps most of the height.
  */

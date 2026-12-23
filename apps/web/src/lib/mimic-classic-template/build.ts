@@ -12,7 +12,7 @@ import type {
 } from "@bms/shared";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — short builders for the sample template: one drawing per dashboard
+ * `F4.427` / ADR 0145 — short builders for the sample template: one drawing per dashboard
  * tab. The template is a code fixture: no layout, organisation or seed uses it. A drawing names assets
  * by **role** only, so it reads whatever a tab's asset group holds.
  */
@@ -24,7 +24,7 @@ export type ClassicTemplateView = {
   /** Each layout unit's key and the asset role it stands for. */
   readonly roles: Readonly<Record<string, string>>;
   readonly drawing: MimicClassicDrawing;
-  /** Fixture values, `sample[unit][pointKey]`, for the review page and the specs. */
+  /** Fixture values, `sample[unit][pointKey]`, for the specs. */
   readonly sample: Readonly<Record<string, Readonly<Record<string, number>>>>;
 };
 

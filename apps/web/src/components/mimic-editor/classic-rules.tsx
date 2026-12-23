@@ -31,7 +31,7 @@ const BUTTON = "surface-field px-1.5 py-0.5 text-3xs text-ink disabled:opacity-5
 export type ClassicRulesProps = { layout: EditorLayout; onEdit: (edit: (layout: EditorLayout) => EditorLayout) => void };
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the drawing's state rules: which point says running, tripped, open
+ * `F4.427` / ADR 0145 — the drawing's state rules: which point says running, tripped, open
  * or closed, and at which value. An item names a rule, so a plant's own point names and 0/1 meanings
  * are set once here and never written in code.
  */

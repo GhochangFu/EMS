@@ -426,7 +426,7 @@ export const STRICTNESS_LEDGER: Record<string, LedgerEntry> = {
   createMimicLayoutBodySchema: STRICT(CALLER_ERROR),
   "createMimicLayoutBodySchema/nodes[]": STRICT(CALLER_ERROR),
   "createMimicLayoutBodySchema/pipes[]": STRICT(CALLER_ERROR),
-  // `F4.427` (ADR 0145, proposed): the classic drawing, a closed authoring shape like the rest of the body.
+  // `F4.427` (ADR 0145): the classic drawing, a closed authoring shape like the rest of the body.
   "createMimicLayoutBodySchema/classic": STRICT(CALLER_ERROR),
   "createMimicLayoutBodySchema/classic/bindings[]|0": STRICT(CALLER_ERROR),
   "createMimicLayoutBodySchema/classic/bindings[]|0/run": STRICT(CALLER_ERROR),
@@ -624,7 +624,7 @@ export const STRICTNESS_LEDGER: Record<string, LedgerEntry> = {
   putMimicLayoutBodySchema: STRICT(CALLER_ERROR),
   "putMimicLayoutBodySchema/nodes[]": STRICT(CALLER_ERROR),
   "putMimicLayoutBodySchema/pipes[]": STRICT(CALLER_ERROR),
-  // `F4.427` (ADR 0145, proposed): the classic drawing, a closed authoring shape like the rest of the body.
+  // `F4.427` (ADR 0145): the classic drawing, a closed authoring shape like the rest of the body.
   "putMimicLayoutBodySchema/classic": STRICT(CALLER_ERROR),
   "putMimicLayoutBodySchema/classic/bindings[]|0": STRICT(CALLER_ERROR),
   "putMimicLayoutBodySchema/classic/bindings[]|0/run": STRICT(CALLER_ERROR),

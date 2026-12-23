@@ -2,12 +2,11 @@
 
 ## Status
 
-**Proposed — 2026-12-23.** Scope is the owner's gate. The code that lands with
-this record is a **prototype for that ruling**: no dashboard, layout or seed
-uses it. It is not to be merged or deployed before the owner has reviewed the
-look and accepted this record.
+**Accepted — 2026-12-23**, by the owner. No
+dashboard, layout or seed uses the style yet: each site's change to it is a
+separate step (answer 7).
 
-Amends, if accepted: ADR 0079 and 0081 (one more optional field on a mimic
+Amends: ADR 0079 and 0081 (one more optional field on a mimic
 layout and on the `mimic-nodes` answer), ADR 0120 and 0121 (a second canvas in
 the layout editor) and ADR 0078's role vocabulary (13 more fixed roles).
 Backlog row: `F4.427`.
@@ -36,11 +35,11 @@ The live 0/1 points for these states already exist in the platform's catalog.
 | **C** | New columns on the node and pipe tables | Queryable | Many columns for one style; a migration for each new artwork field |
 | **D** | Drawings in code, chosen by name | Smallest | Every customer change is a release; plant drawings in a product repository |
 
-**Recommendation: B, and B is what this prototype builds.** The drawing and the
+**Recommendation: B, and B is what is built.** The drawing and the
 units it reads change together, so they need one version check. Option A was
 tried first and dropped: it cannot be edited in the builder.
 
-## Decision (proposed)
+## Decision
 
 1. **Opt-in per layout.** `classic` absent or `NULL` draws the unit cards. Every
    stored layout is unchanged. A widget selects a classic drawing the way it
@@ -106,9 +105,8 @@ tried first and dropped: it cannot be edited in the builder.
 14. **The sample views are code fixtures**
     (`apps/web/src/lib/mimic-classic-template/`) with neutral tags and sample
     values. No seed or migration reads them.
-15. **The review page** (`apps/web/src/review/`, built by
-    `apps/web/scripts/build-classic-review.mjs`) shows the samples without the
-    stack, for this ruling only. Delete both after it.
+15. **A review page** showed the samples without the stack, for this ruling only.
+    It is not kept in the repository.
 16. **Every classic diagram carries its legend** (owner, 2026-12-23), because its
     colours are the opposite of the product's. It stands under the drawing in the
     tile, the expanded view, the editor and the preview, as text that keeps its
@@ -321,8 +319,7 @@ widget. A test holds that every listed role has an item
 
 ## Questions for the owner
 
-All answered by the owner on 2026-12-23. What is left is the ruling itself:
-accept this record and its prototype, or refuse them.
+All answered by the owner on 2026-12-23.
 
 1. **Palette: as drawn**, running red and stopped green, with the legend in every
    diagram (decision 16). The product palette stays a choice in the drawing.
@@ -350,9 +347,9 @@ None.
 
 ## Consequences
 
-- If refused: drop the column in a forward migration (or never merge this one)
-  and delete the components, the samples and the 13 roles. No layout changes.
-- If accepted: merge. AGENTS.md says "52 roles"; a
-  `chore(agents):` PR must raise the count.
+- To withdraw it later: drop the column in a forward migration and delete the
+  components, the samples and the 13 roles. No unit-card layout changes.
+- The header of `0166` still says "proposed": a committed migration is not edited.
+- AGENTS.md says "52 roles"; a `chore(agents):` PR must raise the count.
 - `F4.426` changed the same resolver file for speed and landed first; its reads
   are kept as they are.

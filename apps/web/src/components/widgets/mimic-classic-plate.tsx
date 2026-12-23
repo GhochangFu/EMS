@@ -42,7 +42,7 @@ function said(row: MimicClassicPlateRow, sample: ClassicSample | null | undefine
 }
 
 /**
- * `F4.427` / ADR 0145 (proposed) — a value plate: the tag over its value cells, one below another or
+ * `F4.427` / ADR 0145 — a value plate: the tag over its value cells, one below another or
  * side by side, and an optional LL L H HH row lit by the open alarms on the first row's point. A
  * missing value reads `##.##` on grey, a stale one ends in "?", and a point nobody configured is a
  * hollow `- - -`. An open alarm outlines the plate in its severity's tone and adds a "!" mark: the most

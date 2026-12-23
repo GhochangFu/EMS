@@ -177,7 +177,7 @@ export const mimicLayouts = bmsSchema.table(
     // `F3.32e` / ADR 0084 decision 8 — the libraries the layout draws from (migration `0090`).
     // At least one member is `mimic_layouts_symbol_libraries_check`'s, not mirrored here.
     symbolLibraries: varchar("symbol_libraries", { length: 32 }).array().notNull().default(["core"]),
-    // `F4.427` / ADR 0145 (proposed) — the classic-SCADA drawing, `null` when the layout draws unit
+    // `F4.427` / ADR 0145 — the classic-SCADA drawing, `null` when the layout draws unit
     // cards (migration `0166`). `mimic_layouts_classic_check` (an object) is not mirrored here.
     classic: jsonb("classic").$type<MimicClassicDrawing>(),
     createdBy: uuid("created_by").references(() => users.id),

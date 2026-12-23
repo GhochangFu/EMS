@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type * as Mim from "../contracts/mimic";
 import type * as Mcl from "../contracts/mimic-classic";
 
-/** `F4.427` / ADR 0145 (proposed) — the classic-SCADA drawing. */
+/** `F4.427` / ADR 0145 — the classic-SCADA drawing. */
 export type MimicClassicDrawing = z.infer<typeof Mcl.mimicClassicDrawingSchema>;
 export type MimicClassicItem = z.infer<typeof Mcl.mimicClassicItemSchema>;
 export type MimicClassicEquipment = z.infer<typeof Mcl.mimicClassicEquipmentSchema>;

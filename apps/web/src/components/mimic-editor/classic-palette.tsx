@@ -31,7 +31,7 @@ const PARTS: readonly { readonly text: string; readonly item: ClassicNewItem }[]
   { text: "Frame", item: { type: "box" } },
 ];
 
-/** `F4.427` / ADR 0145 (proposed) — the classic drawing's palette: every artwork as it is drawn, the other parts, and the edit buttons. */
+/** `F4.427` / ADR 0145 — the classic drawing's palette: every artwork as it is drawn, the other parts, and the edit buttons. */
 export function ClassicPalette(props: ClassicPaletteProps) {
   const { onAdd, drawing, onToggleDrawing, canUndo, canRedo, onUndo, onRedo, canDelete, onDelete, canDuplicate, onDuplicate } = props;
   return (

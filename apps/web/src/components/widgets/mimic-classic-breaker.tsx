@@ -26,7 +26,7 @@ const LAMPS: readonly { readonly text: string; readonly of: ClassicBreakerState 
 const SWITCH_W = 32;
 
 /**
- * `F4.427` / ADR 0145 (proposed) — a breaker on a vertical line: a straight contact when closed, swung
+ * `F4.427` / ADR 0145 — a breaker on a vertical line: a straight contact when closed, swung
  * off when open, swung off with a cross when tripped, dashed grey when nobody knows. The state is the
  * platform's one breaker state (ADR 0088); this only draws it. The lamps light from that state too.
  */

@@ -19,7 +19,7 @@ export type ClassicInspectorProps = {
   organization?: InspectorOrganization;
 };
 
-/** `F4.427` / ADR 0145 (proposed) — the classic drawing's inspector: the selection first, then the drawing and its rules. */
+/** `F4.427` / ADR 0145 — the classic drawing's inspector: the selection first, then the drawing and its rules. */
 export function ClassicInspector({ layout, selected, onEdit, onLayoutChange, organization }: ClassicInspectorProps) {
   const vocabQ = useQuery({ queryKey: vocabulariesQueryKey, queryFn: fetchVocabularies });
   const roles = vocabQ.data?.assetRoles ?? [];

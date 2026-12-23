@@ -19,7 +19,7 @@ function withLook(row: MimicClassicPlateRow, look: string): MimicClassicPlateRow
   return look === "words" ? { ...plain, words: { zero: "OFF", one: "ON" } } : plain;
 }
 
-/** `F4.427` / ADR 0145 (proposed) — a value plate's rows and limit lamps. */
+/** `F4.427` / ADR 0145 — a value plate's rows and limit lamps. */
 export function ClassicPlateFields({ plate, onChange }: { plate: MimicClassicPlate; onChange: (plate: MimicClassicPlate) => void }) {
   const { rows } = plate;
   const setRow = (index: number, patch: Partial<MimicClassicPlateRow>): void =>

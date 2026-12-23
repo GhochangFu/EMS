@@ -1,5 +1,5 @@
 /**
- * `F4.427` / ADR 0145 (proposed) — the arithmetic of a pipe's route. Every run is horizontal or
+ * `F4.427` / ADR 0145 — the arithmetic of a pipe's route. Every run is horizontal or
  * vertical, so each edit here ends in a route the contract takes: a moved corner takes its
  * neighbours along, and an end that is not moved never moves.
  */

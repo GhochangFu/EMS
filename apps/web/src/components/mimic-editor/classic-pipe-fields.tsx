@@ -27,7 +27,7 @@ const MEDIUM: Readonly<Record<MimicClassicPipe["medium"], string>> = {
 };
 const BUTTON = "surface-field px-1.5 py-0.5 text-3xs text-ink disabled:opacity-50";
 
-/** `F4.427` / ADR 0145 (proposed) — a pipe's colour, look, flow source and corners. */
+/** `F4.427` / ADR 0145 — a pipe's colour, look, flow source and corners. */
 export function ClassicPipeFields({ layout, pipe, roles, onEdit }: ClassicPipeFieldsProps) {
   const set = (next: MimicClassicPipe): void => onEdit((l) => replaceClassicPipe(l, next));
   const { flow } = pipe;

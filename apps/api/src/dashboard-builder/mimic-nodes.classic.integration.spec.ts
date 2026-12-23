@@ -10,7 +10,7 @@ import { countingClient } from "../control-room/generated-site-view.integration.
 import { one, readService, seedAsset, seedDashboard, seedMimicWidget, seedSite, txNowMs } from "./mimic-nodes.service.integration.spec";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — a classic drawing's live answer against a real database: every
+ * `F4.427` / ADR 0145 — a classic drawing's live answer against a real database: every
  * point the drawing names, which of them the asset has, and its open alarms with their rules' points.
  * Entry point: `mimic-nodes.classic.integration.test.ts` (ADR 0014). Every case runs in one
  * transaction that is rolled back. Needs migration `0166`.

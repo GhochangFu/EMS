@@ -16,7 +16,7 @@ type ClassicSourceFieldProps = {
 };
 
 /**
- * `F4.427` / ADR 0145 (proposed) — which asset an item or a pipe's flow reads: a role of the
+ * `F4.427` / ADR 0145 — which asset an item or a pipe's flow reads: a role of the
  * dashboard's asset group, and which one when the group holds several. Items may share a role.
  */
 export function ClassicSourceField({ layout, source, roles, onRole, onMember }: ClassicSourceFieldProps) {

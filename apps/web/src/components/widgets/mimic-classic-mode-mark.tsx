@@ -1,4 +1,4 @@
-/** `F4.427` / ADR 0145 (proposed) — the mode marker, 11 pixels square: a red crossed box is local, a hand is manual remote. */
+/** `F4.427` / ADR 0145 — the mode marker, 11 pixels square: a red crossed box is local, a hand is manual remote. */
 export function ClassicModeMark({ mode }: { readonly mode: "local" | "manual" }) {
   return mode === "local" ? (
     <path d="M1 1 H10 V10 H1 Z M1 1 L10 10 M10 1 L1 10" strokeWidth={1.6} className="fill-surface stroke-critical" />

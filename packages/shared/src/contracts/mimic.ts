@@ -51,7 +51,7 @@ export const mimicNodeAlarmSchema = z.object({
 export const MIMIC_OPEN_ALARMS_MAX = 20;
 
 /**
- * `F4.427` / ADR 0145 (proposed) — one open alarm of a shown asset, with its rule's point key and
+ * `F4.427` / ADR 0145 — one open alarm of a shown asset, with its rule's point key and
  * operator, so a classic plate can light the lamp of the value that raised it. Both are `null` when
  * no rule raised the alarm. Answered only for a layout that carries a classic drawing.
  */

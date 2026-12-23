@@ -15,7 +15,7 @@ const migration = read(`packages/db/drizzle/${TAG}.sql`)
   .join("\n");
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the static half of migration `0166`. The live half is
+ * `F4.427` / ADR 0145 — the static half of migration `0166`. The live half is
  * `tests/f4.427-mimic-layout-classic-schema.integration.test.ts`. Assertions inline (§4.6, `tests/`).
  */
 describe("F4.427 — bms.mimic_layouts.classic (migration 0166)", () => {

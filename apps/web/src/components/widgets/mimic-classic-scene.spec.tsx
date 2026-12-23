@@ -14,7 +14,7 @@ import { ClassicEquipment } from "./mimic-classic-equipment";
 import { MimicClassicScene } from "./mimic-classic-scene";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — what a person sees on a classic drawing. Colours are asserted as
+ * `F4.427` / ADR 0145 — what a person sees on a classic drawing. Colours are asserted as
  * role classes; each case also asserts the letter or the words, so colour is never the only carrier.
  */
 const ITEMS: MimicClassicItem[] = [

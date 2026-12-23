@@ -20,7 +20,7 @@ import type { ClassicBreakerState, ClassicMotorState, ClassicRead, ClassicSample
 import { freshWindowMs, isStale } from "./schematic-telemetry";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the classic drawing's lookups: reading a source's live points,
+ * `F4.427` / ADR 0145 — the classic drawing's lookups: reading a source's live points,
  * and the closed tables from a state, medium or fluid to role classes. Every class is a whole
  * literal, so Tailwind emits it and the colour-roles gate reads it.
  */

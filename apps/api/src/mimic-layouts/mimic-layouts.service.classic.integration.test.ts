@@ -21,7 +21,7 @@ import { primeSeededSubjects } from "../testing/seeded-subjects";
 
 /**
  * `F4.427` — Vitest entry point for a classic drawing on `MimicLayoutsService` against a real database
- * (ADR 0145, proposed). Assertions live in the sibling `.spec` (ADR 0014); this file owns the pools
+ * (ADR 0145). Assertions live in the sibling `.spec` (ADR 0014); this file owns the pools
  * and the cleanup, which deletes only the layouts this run created, by id or by this run's prefix.
  */
 const connectionString = requireIntegrationDb({

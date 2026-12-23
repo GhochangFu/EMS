@@ -3,7 +3,7 @@ import type { GeneratedSiteAssetDto, MimicNodeAlarmDto, MimicNodeDto, MimicOpenA
 import type { SiteLiveReadings } from "../../hooks/use-site-live-readings";
 import type { ClassicTemplateView } from "./build";
 
-/** How the review page and the specs bend the fixture values. */
+/** How the specs bend the fixture values. */
 export type ClassicFixtureOptions = {
   /** Replaces a unit's fixture points; `null` removes every sample. */
   readonly override?: (unit: string, points: Readonly<Record<string, number>>) => Readonly<Record<string, number>> | null;

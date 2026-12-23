@@ -20,7 +20,7 @@ interface OpenAlarmRow {
 export type ClassicLive = { readonly openAlarms: MimicOpenAlarm[]; readonly boundPoints: string[] };
 
 /**
- * `F4.427` / ADR 0145 (proposed) — per shown asset, its open alarms and which of `pointKeys` (the
+ * `F4.427` / ADR 0145 — per shown asset, its open alarms and which of `pointKeys` (the
  * points the drawings read) it has registered and active: a point it has not reads "no signal
  * configured", never "no data". Every asset in `assetIds` has an entry.
  *

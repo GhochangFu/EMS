@@ -14,7 +14,7 @@ import type { ClassicTemplateView } from "./mimic-classic-template";
 import { nextNodeKey, type Box, type EditorLayout, type EditorNode } from "./mimic-editor";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the edits of a classic drawing, each a pure `layout → layout`.
+ * `F4.427` / ADR 0145 — the edits of a classic drawing, each a pure `layout → layout`.
  * The editor's reducer runs one through its `edit` action, so every edit is one Undo step and a drag
  * is one too. An edit that cannot apply returns the layout it was given, which pushes no history.
  *

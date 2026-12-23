@@ -39,7 +39,7 @@ const FIXED = [
   "simulated-ink",
   "ok",
   "ok-strong",
-  // F4.427 (ADR 0145, proposed): the classic mimic's fixed colours.
+  // F4.427 (ADR 0145): the classic mimic's fixed colours.
   "scada-run",
   "scada-stop",
   "scada-trip",

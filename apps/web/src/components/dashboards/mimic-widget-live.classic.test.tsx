@@ -10,7 +10,7 @@ import {
 } from "./mimic-widget-live.classic.spec";
 
 /** Vitest entry point — assertions live in the sibling `.spec` (ADR 0014); jsdom opts in here (ADR 0042). */
-describe("F4.427 — a stored classic drawing on the live widget (ADR 0145, proposed)", () => {
+describe("F4.427 — a stored classic drawing on the live widget (ADR 0145)", () => {
   afterEach(() => {
     cleanup();
     useAuthStore.setState({ accessToken: null });

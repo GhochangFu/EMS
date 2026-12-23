@@ -237,7 +237,7 @@ export const mimicLayoutGeometrySchema = z.object({
   pipes: z.array(mimicLayoutPipeSchema),
   /** The organization symbols the units draw (`F3.32f` slice 3); `[]` when none. */
   orgSymbols: z.array(mimicOrgSymbolDtoSchema),
-  /** `F4.427` (ADR 0145, proposed): the classic drawing, absent when the layout draws unit cards. */
+  /** `F4.427` (ADR 0145): the classic drawing, absent when the layout draws unit cards. */
   classic: mimicClassicDrawingSchema.optional(),
 });
 
@@ -268,7 +268,7 @@ export const mimicLayoutDtoSchema = z.object({
   nodes: z.array(mimicLayoutNodeSchema),
   pipes: z.array(mimicLayoutPipeSchema),
   orgSymbols: z.array(mimicOrgSymbolDtoSchema),
-  /** `F4.427` (ADR 0145, proposed): absent when the layout draws unit cards. */
+  /** `F4.427` (ADR 0145): absent when the layout draws unit cards. */
   classic: mimicClassicDrawingSchema.optional(),
   /** `F4.427`: a drawing is stored and this version cannot read it. A save must replace or clear it. */
   classicUnreadable: z.literal(true).optional(),

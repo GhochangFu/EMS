@@ -38,7 +38,7 @@ function named(item: MimicClassicItem, text: string): MimicClassicItem {
 const wordsOf = (item: MimicClassicItem): string =>
   (item.type === "plate" ? item.tag : item.type === "arrow" || item.type === "text" ? item.text : item.label) ?? "";
 
-/** `F4.427` / ADR 0145 (proposed) — everything an author can set on one item of a classic drawing. */
+/** `F4.427` / ADR 0145 — everything an author can set on one item of a classic drawing. */
 export function ClassicItemFields({ layout, item, roles, onEdit }: ClassicItemFieldsProps) {
   const set = (next: MimicClassicItem): void => onEdit((l) => replaceClassicItem(l, next));
   // The contract says which rules an artwork can show; asking it keeps one copy of that table.

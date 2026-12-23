@@ -9,7 +9,7 @@ import { SLUDGE } from "./sludge";
 
 export type { ClassicTemplateView } from "./build";
 
-/** `F4.427` / ADR 0145 (proposed) — the sample sewage-treatment drawings, one per dashboard tab, in tab order. */
+/** `F4.427` / ADR 0145 — the sample sewage-treatment drawings, one per dashboard tab, in tab order. */
 export const CLASSIC_TEMPLATE: readonly ClassicTemplateView[] = [OVERVIEW, INLET, SBR, SLUDGE, CHLORINATION, ELECTRICAL, ANALOG];
 
 /** The items that read each role of a view, by role code, for the "no current item is lost" table. */

@@ -17,7 +17,7 @@ export type ClassicLegendEntry = { readonly text: string; readonly mark: Classic
 export type ClassicLegendGroup = { readonly title: string; readonly entries: readonly ClassicLegendEntry[] };
 
 /**
- * `F4.427` / ADR 0145 (proposed) — a drawing's own legend: only what this drawing can show, in its
+ * `F4.427` / ADR 0145 — a drawing's own legend: only what this drawing can show, in its
  * own palette and from the same paint and letter tables, so it cannot disagree with what it explains.
  * A state no rule reads (a plant with no "opening" point) is left out.
  */

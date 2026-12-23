@@ -7,7 +7,7 @@ import { classicLegend, type ClassicLegendEntry } from "./mimic-classic-legend";
 import type { ClassicState } from "./mimic-classic-state";
 import { CLASSIC_TEMPLATE } from "./mimic-classic-template";
 
-/** `F4.427` / ADR 0145 (proposed) — a drawing's legend. Entry point: `mimic-classic-legend.test.ts` (ADR 0014). */
+/** `F4.427` / ADR 0145 — a drawing's legend. Entry point: `mimic-classic-legend.test.ts` (ADR 0014). */
 const DRIVE = { kind: "drive", name: "drive", run: { point: "run" } } satisfies MimicClassicBinding;
 const VALVE = { kind: "valve", name: "valve", open: { point: "o" }, closed: { point: "c" } } satisfies MimicClassicBinding;
 const item = (state: string): MimicClassicItem => ({ type: "equipment", key: state, art: state === "valve" ? "motor_gate" : "motor", x: 0, y: 0, w: 40, h: 40, state, source: { unit: "u" } });

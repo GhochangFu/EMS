@@ -37,7 +37,7 @@ const DEPTH: Readonly<Record<MimicClassicItem["type"], number>> = { box: 0, vess
 const runsOf = (pipe: MimicClassicPipe) => pipe.points.slice(1).map((to, i) => ({ from: pipe.points[i] as RoutePoint, to, i }));
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the classic drawing's editing surface: the dashboard's own scene
+ * `F4.427` / ADR 0145 — the classic drawing's editing surface: the dashboard's own scene
  * with an overlay of hit areas. An item moves by its box and resizes from its corner; a selected
  * pipe shows a handle on each corner, and any of its runs drags sideways.
  *

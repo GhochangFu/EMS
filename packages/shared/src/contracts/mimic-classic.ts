@@ -3,7 +3,7 @@ import { z } from "zod";
 import { CATALOG_CODE_MESSAGE, CATALOG_CODE_PATTERN } from "../constants";
 
 /**
- * `F4.427` / ADR 0145 (**Proposed** — a prototype for the owner's ruling) — the classic-SCADA
+ * `F4.427` / ADR 0145 — the classic-SCADA
  * drawing a mimic layout may carry (`bms.mimic_layouts.classic`) in place of the unit cards.
  *
  * The drawing is a picture; the layout's units stay the source of data. An item names a layout
@@ -403,7 +403,7 @@ export const mimicClassicDrawingSchema = z
     if (total > MIMIC_CLASSIC_BOUNDS.maxPoints) refuse(["items"], `The drawing reads more than ${MIMIC_CLASSIC_BOUNDS.maxPoints} points`);
   })
   .describe(
-    "Prototype (ADR 0145, proposed). A classic-SCADA drawing in place of the unit cards. Item and " +
+    "ADR 0145. A classic-SCADA drawing in place of the unit cards. Item and " +
       "pipe keys are unique; an equipment item's `state` names an entry of `bindings` and needs " +
       "an artwork that can show it; a vessel's `level` needs a `source`, a `fluid` and " +
       "`full` above `empty`; the canvas is at most 8 to 1; every pipe run is " +

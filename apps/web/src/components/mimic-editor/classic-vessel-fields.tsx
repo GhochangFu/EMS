@@ -13,7 +13,7 @@ function fractions(text: string): number[] | null {
   return parts.every((n) => Number.isFinite(n) && n >= 0 && n <= 1) ? parts : null;
 }
 
-/** `F4.427` / ADR 0145 (proposed) — a tank's shape, fluid, level and inner walls. */
+/** `F4.427` / ADR 0145 — a tank's shape, fluid, level and inner walls. */
 export function ClassicVesselFields({ vessel, onChange }: { vessel: MimicClassicVessel; onChange: (vessel: MimicClassicVessel) => void }) {
   const { level } = vessel;
   /** One end of the scale moved past the other takes it along, at the same span, so both fields show what is saved. */

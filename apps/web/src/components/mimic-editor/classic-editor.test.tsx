@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as spec from "./classic-editor.spec";
 
 /** Vitest entry point — assertions live in the sibling `.spec` (ADR 0014, ADR 0042). One `it()` per claim. */
-describe("F4.427 — the classic drawing's canvas and inspector (ADR 0145, proposed)", () => {
+describe("F4.427 — the classic drawing's canvas and inspector (ADR 0145)", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();

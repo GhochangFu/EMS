@@ -17,7 +17,7 @@ import { ClassicInspector } from "./classic-inspector";
 import { ClassicPreviewCanvas } from "./classic-preview-canvas";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — the classic drawing's canvas and inspector over the real reducer:
+ * `F4.427` / ADR 0145 — the classic drawing's canvas and inspector over the real reducer:
  * what a person does on the screen, and what the layout then holds. Entry: `classic-editor.test.tsx`.
  *
  * jsdom measures nothing, so the canvas element is given the drawing's own size: 1 px is 1 pixel.

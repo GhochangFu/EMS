@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openIntegrationPool, requireIntegrationDb, resolveIntegrationRoleUrl } from "../apps/api/src/testing/integration-db-gate.js";
 
 /**
- * `F4.427` / ADR 0145 (proposed) — what migration `0166` guarantees against a real database: the
+ * `F4.427` / ADR 0145 — what migration `0166` guarantees against a real database: the
  * CHECK, and that the table's existing row security covers the new column. Every case runs in a
  * transaction that is rolled back.
  */
