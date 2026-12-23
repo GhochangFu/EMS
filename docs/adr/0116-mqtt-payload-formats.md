@@ -200,7 +200,8 @@ the repo ships.
 
 ## Amendment 1 — one plant in one message: frames, status bits, invalid numbers and a larger format (`F4.425`) (2026-12-23)
 
-**Status: proposed.** Drafted on 2026-12-23 against `main` at `79ba0f86`.
+**Status: accepted — 2026-12-23** (owner, in chat: "Accept"; proposed the same
+day). Drafted against `main` at `79ba0f86`.
 Raised by the agent while checking whether the Shuklaganj 5 MLD sewage
 treatment plant can move to `bms.demosites.co.in`. The owner ruled "Do the
 small build" and "Build it in the cloud" in chat on 2026-12-23. Everything
