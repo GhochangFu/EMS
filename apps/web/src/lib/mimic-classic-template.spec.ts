@@ -17,7 +17,7 @@ const TODAY: readonly { readonly slug: string; readonly cells: readonly [number,
     slug: "overview",
     cells: [172, 86],
     roles: [
-      "stp-analyser-1", "stp-level-1", ...range("stp-pump", 4), "stp-pressure-5", "stp-flow-1", "stp-flow-2", ...range("stp-basin", 2), "stp-blower-3",
+      "stp-analyser-1", "stp-level-1", ...range("stp-pump", 4), "stp-pressure-5", "stp-flow-1", "stp-flow-2", ...range("stp-basin", 2), ...range("stp-blower", 3),
       "stp-level-4", "stp-chlorine-supply", "stp-flow-3", "stp-analyser-2", "stp-drive-1", "stp-level-3", "stp-level-2", "stp-drive-2", "stp-drive-3", "ht-panel",
     ],
   },
@@ -119,6 +119,7 @@ export function theSamplesHoldOnlyThePointsTheAssetsHave(): void {
 const SHARED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   overview: {
     header: "+ stp-pump-1 stp-pump-2 stp-pump-3 stp-pump-4",
+    air_header: "+ stp-blower-1 stp-blower-2 stp-blower-3",
     feed_main: "+ stp-drive-2 stp-drive-3",
     cake_main: "+ stp-drive-2 stp-drive-3",
   },
@@ -134,8 +135,8 @@ const SHARED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   sbr: {
     effluent_main: "+ stp-gate-1 stp-gate-4",
     air_header: "+ stp-blower-1 stp-blower-2 stp-blower-3",
-    air_1: "stp-gate-3 stp-gate-2 + stp-blower-1 stp-blower-2 stp-blower-3",
-    air_2: "stp-gate-6 stp-gate-5 + stp-blower-1 stp-blower-2 stp-blower-3",
+    air_1: "stp-gate-3 + stp-blower-1 stp-blower-2 stp-blower-3",
+    air_2: "stp-gate-6 + stp-blower-1 stp-blower-2 stp-blower-3",
     sludge_out: "+ stp-pump-2 stp-pump-4",
     decant_out: "+ stp-decanter-1 stp-decanter-2",
   },
@@ -239,4 +240,12 @@ export function noLineFlowsOutOfOrIntoAStillOne(): void {
   }
   expect(wrong).toEqual([]);
   expect(joints, "the check found the joints").toBeGreaterThan(40);
+}
+
+/** The overview shows no air valve, so its two basin branches keep their plain colour: a flow there would be a guess. */
+export function theOverviewClaimsNoAirForABasin(): void {
+  const { drawing } = viewOf("overview");
+  const read = drawing.pipes.filter((p) => p.key.startsWith("air_") || p.key.endsWith("_air")).map((p) => [p.key, mimicClassicPipeFlows(p).length]);
+  expect(read).toEqual([["blower_1_air", 1], ["blower_2_air", 1], ["blower_3_air", 1], ["air_header", 3], ["air_1", 0], ["air_2", 0]]);
+  expect(drawing.items.filter((i) => i.type === "vessel" && i.airPipe !== undefined), "and no bubbles").toEqual([]);
 }

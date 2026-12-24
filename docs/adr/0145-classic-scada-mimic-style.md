@@ -135,6 +135,8 @@ widget. A test holds that every listed role has an item
 | `stp-flow-1` | `plate FT-1` |
 | `stp-basin-1` | `tank SBR BASIN 1`, `plate LEVEL 1`, `plate DO 1` |
 | `stp-basin-2` | `tank SBR BASIN 2`, `plate LEVEL 2`, `plate DO 2` |
+| `stp-blower-1` | `symbol BL-1`, `pipe flow` |
+| `stp-blower-2` | `symbol BL-2`, `pipe flow` |
 | `stp-blower-3` | `symbol BL-3`, `pipe flow` |
 | `stp-flow-2` | `plate FT-2` |
 | `stp-level-4` | `tank CONTACT TANK`, `plate LT-4` |
@@ -191,14 +193,14 @@ widget. A test holds that every listed role has an item
 |---|---|
 | `stp-basin-1` | `tank`, `plate CYCLE 1`, `plate INFLOW 1`, `plate LEVEL 1`, `plate DO 1`, `plate TEMP 1`, `plate OUTFLOW 1` |
 | `stp-gate-1` | `symbol IV-1`, `pipe flow` |
-| `stp-gate-2` | `symbol AV-1`, `pipe flow` |
+| `stp-gate-2` | `symbol AV-1` |
 | `stp-gate-3` | `symbol PV-1`, `pipe flow` |
 | `stp-pump-1` | `symbol RP-1`, `pipe flow` |
 | `stp-pump-2` | `symbol WP-1`, `pipe flow` |
 | `stp-decanter-1` | `plate`, `symbol`, `pipe flow` |
 | `stp-basin-2` | `tank`, `plate CYCLE 2`, `plate INFLOW 2`, `plate LEVEL 2`, `plate DO 2`, `plate TEMP 2`, `plate OUTFLOW 2` |
 | `stp-gate-4` | `symbol IV-2`, `pipe flow` |
-| `stp-gate-5` | `symbol AV-2`, `pipe flow` |
+| `stp-gate-5` | `symbol AV-2` |
 | `stp-gate-6` | `symbol PV-2`, `pipe flow` |
 | `stp-pump-3` | `symbol RP-2`, `pipe flow` |
 | `stp-pump-4` | `symbol WP-2`, `pipe flow` |
@@ -395,8 +397,8 @@ site:
 - **What moves.** Only an item whose state is `running`. Stopped, tripped, lost,
   unknown and "no signal configured" items stand still. Equipment motion needs no
   change to a stored drawing.
-- **Bubbles** follow the line `airPipe` names, so they need its air valves and a
-  blower by the same rule. No component names a point or an asset. A tank with no
+- **Bubbles** follow the line `airPipe` names, so they need its process air valve
+  and a blower by the same rule. No component names a point or an asset. A tank with no
   `airPipe` has no bubbles.
 - **Motion is never the only sign.** Letters, colours and marks stay and do not
   move. The hover title and the accessible name say the flow, the trip, and
@@ -418,8 +420,36 @@ site:
 - A valve with no signal is left out of a sample line's sources; with it, the line
   would never be known.
 - On the overview, the two branches from the header to the basins keep their plain
-  colour: which basin fills is decided by valves that view does not show.
+  colour: which basin fills is decided by valves that view does not show. The two
+  air branches to the basins are plain for the same reason (correction below).
+- On the SBR view the selector air valve is drawn on the basin's air line, where the
+  old screen has it, but does not control that line. A closed selector on a flowing
+  line is normal there.
 - One unacknowledged alarm keeps an item's mark blinking, also when the more severe
   one it names is acknowledged; the words then say to check the others. The answer
   holds an asset's first 20 open alarms, so with more than 20 the mark keeps
   blinking.
+
+### Correction to the samples (2026-12-24)
+
+The first site's live data showed two faults in the sample views. The contract and
+the combined rule do not change.
+
+1. **A basin's air line needs its process air valve, not its selector air valve.**
+   The SBR view asked for both, as if they were in series. Over 24 hours, in
+   5-minute averages where the signals were steady:
+
+   | | Aerate phase on | Process valve open | Selector valve open | Aerate phase off | Process valve closed | Selector valve open |
+   |---|---|---|---|---|---|---|
+   | Basin 1 | 97 | 97 | 6 | 102 | 102 | 102 |
+   | Basin 2 | 96 | 96 | 9 | 102 | 102 | 102 |
+
+   So `air_1` needs `stp-gate-3` and `air_2` needs `stp-gate-6`, each with any one
+   of the three blowers. The selector valves keep their symbols and state.
+2. **The overview shows all three blowers.** It drew only `stp-blower-3`, so it
+   showed no air when another blower supplied it. Each blower now has its own line,
+   and the common line flows when any one runs. The two branches from it to the
+   basins read nothing and keep their plain colour
+   (`theOverviewClaimsNoAirForABasin`).
+
+A stored drawing made from a sample keeps the old rule until it is edited.

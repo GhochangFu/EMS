@@ -6,6 +6,7 @@ import {
   fedBy,
   FLOW,
   flows,
+  IDLE_BLOWER,
   IDLE_PUMP,
   INLET_QUALITY,
   INLET_SAMPLE,
@@ -37,6 +38,12 @@ const BASINS = [
   { n: 2, role: "stp-basin-2", y: 260 },
 ] as const;
 
+const BLOWERS = [
+  { n: 1, role: "stp-blower-1", x: 650 },
+  { n: 2, role: "stp-blower-2", x: 740 },
+  { n: 3, role: "stp-blower-3", x: 830 },
+] as const;
+
 const CENTRIFUGES = ["stp-drive-2", "stp-drive-3"] as const;
 
 /** Tab 1 — the whole plant as one process line, left to right, with the sludge line below it. */
@@ -65,7 +72,7 @@ export const OVERVIEW = view({
       plate(`LEVEL ${n}`, role, 410, y - 38, 82, { rows: [{ point: POINT.level, unit: "m", decimals: 2 }] }),
       plate(`DO ${n}`, role, 498, y - 38, 82, { rows: [{ point: POINT.oxygen, unit: "mg/l", decimals: 2 }] }),
     ]),
-    equipment("blower", "BL-3", 650, 350, 56, 44, { state: "blower", role: "stp-blower-3" }),
+    ...BLOWERS.map(({ n, role, x }) => equipment("blower", `BL-${n}`, x, 350, 56, 44, { state: "blower", role })),
     plate("FT-2", "stp-flow-2", 588, 92, 78, FLOW),
     liveTank("contact_tank", "stp-level-4", [680, 190, 120, 90], 4, { label: "CONTACT TANK", baffles: [0.25, 0.5, 0.75] }),
     plate("LT-4", "stp-level-4", 676, 130, 78, LEVEL),
@@ -90,8 +97,11 @@ export const OVERVIEW = view({
     pipe("header", "process_dark", [116, 174, 300, 174, 300, 230, 396, 230], fedBy(PUMPS.map((p) => p.role), "pump")),
     pipe("to_basin_1", "process", [396, 230, 396, 160, 410, 160]),
     pipe("to_basin_2", "process", [396, 230, 396, 300, 410, 300]),
-    pipe("air_1", "black", [623, 350, 600, 350, 600, 180, 580, 180], { width: 4, ...flows("stp-blower-3", "blower") }),
-    pipe("air_2", "black", [600, 320, 580, 320], { width: 4, ...flows("stp-blower-3", "blower") }),
+    ...BLOWERS.map(({ n, role, x }) => pipe(`blower_${n}_air`, "black", [x - 27, 350, x - 36, 350, x - 36, 388], { width: 4, ...flows(role, "blower") })),
+    pipe("air_header", "black", [794, 388, 600, 388, 600, 320], { width: 4, ...fedBy(BLOWERS.map((b) => b.role), "blower") }),
+    // Which basin gets the air is decided by valves this view does not show.
+    pipe("air_1", "black", [600, 320, 600, 180, 580, 180], { width: 4 }),
+    pipe("air_2", "black", [600, 320, 580, 320], { width: 4 }),
     pipe("decant_1", "decant", [580, 150, 640, 150, 640, 230, 680, 230]),
     pipe("decant_2", "decant", [580, 290, 640, 290, 640, 230]),
     pipe("chlorine_line", "chlorine", [831, 74, 776, 74, 776, 190], { width: 4 }),
@@ -120,7 +130,9 @@ export const OVERVIEW = view({
     "stp-flow-3": { [POINT.flow]: 251.8 },
     "stp-basin-1": { [POINT.level]: 3.9, [POINT.oxygen]: 1.86 },
     "stp-basin-2": { [POINT.level]: 3.84, [POINT.oxygen]: 0.42 },
-    "stp-blower-3": RUN_BLOWER,
+    "stp-blower-1": RUN_BLOWER,
+    "stp-blower-2": IDLE_BLOWER,
+    "stp-blower-3": { ...IDLE_BLOWER, blower_trip: 1 },
     "stp-level-4": { [POINT.level]: 2.6 },
     "stp-chlorine-supply": { [POINT.chlorineLow]: 0, [POINT.chlorinePressureLow]: 0 },
     "stp-analyser-2": OUTLET_SAMPLE,
