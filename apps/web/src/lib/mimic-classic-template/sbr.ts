@@ -111,8 +111,9 @@ export const SBR = view({
     pipe("air_header", "black", [1043, 212, 1043, 576], fedBy(BLOWERS.map((b) => b.role), "blower")),
     ...BLOWERS.map(({ n, role, y }) => pipe(`blower_${n}_air`, "black", [1130, y, 1043, y], flows(role, "blower"))),
     ...BLOWERS.map(({ n, role, y }) => pipe(`blower_${n}_suction`, "black", [1180, y, 1198, y], { width: 3, ...flows(role, "blower") })),
-    ...BASINS.flatMap(({ n, y, air, selector, ret }) => [
-      pipe(`air_${n}`, "black", [1043, y - 24, 580, y - 24, 580, y + 92], { width: 4, ...fedBy(BLOWERS.map((b) => b.role), "blower", [air, selector]) }),
+    // The aerate phase follows the process air valve; the selector air valve is not in series with it (ADR 0145).
+    ...BASINS.flatMap(({ n, y, air, ret }) => [
+      pipe(`air_${n}`, "black", [1043, y - 24, 580, y - 24, 580, y + 92], { width: 4, ...fedBy(BLOWERS.map((b) => b.role), "blower", [air]) }),
       pipe(`return_${n}`, "sludge", [656, y + 40, 656, y + 14, 566, y + 14], { width: 3, arrow: true, ...flows(ret, "pump") }),
     ]),
     pipe("waste_1", "sludge", [716, 276, 716, 248, 768, 248, 768, 372, 1020, 372, 1020, 700], { width: 4, ...flows("stp-pump-2", "pump") }),
