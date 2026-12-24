@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
 
 import {
+  assertOnlyTheScopedFormsAreMaterialized,
   assertFastDevicesKeepTheFloor,
   assertSixtySecondsIsOneFifty,
   assertTheCap,
@@ -36,5 +37,8 @@ describe("F4.350 — telemetry cadence window", () => {
   });
   it("C8 the SQL states the same rule, configured before learned", () => {
     assertTheSqlStatesTheSameRule();
+  });
+  it("C9 only the scoped forms are computed once (F4.426)", () => {
+    assertOnlyTheScopedFormsAreMaterialized();
   });
 });

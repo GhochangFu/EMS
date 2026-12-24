@@ -597,3 +597,31 @@ export async function assertTabStatusReadsOnlyItsMembersWindows(db: BmsDb): Prom
     expect(text.match(/IN \(SELECT asset_id FROM members\)/g)).toHaveLength(2);
   }, db);
 }
+
+/**
+ * P3, P4 — `F4.426`: `live` and the `learned` interval inside it are each one CTE, and every
+ * telemetry read is inside one, so none runs again per member. `forced` also takes away the joins that would hide it (hash, merge,
+ * materialize), so a nested loop is all the planner has left, as when it expects one member row.
+ */
+export async function assertTabStatusReadsTelemetryOnce(db: BmsDb, forced: boolean): Promise<void> {
+  await inSite(async (site) => {
+    if (forced) {
+      for (const join of ["hashjoin", "mergejoin", "material"]) {
+        await site.txDb.execute(sql`SELECT set_config(${`enable_${join}`}, 'off', true)`);
+      }
+    }
+    const scans = await tabStatusScans(site);
+    expect(scans.telemetry.length, "control: the plan reads telemetry").toBeGreaterThan(0);
+    expect(scans.telemetryOutsideCtes).toEqual([]);
+    expect(scans.ctes).toEqual(expect.arrayContaining(["live", "learned"]));
+  }, db);
+}
+
+/** T1 — `F4.426`: the read's statements run under the page-read time limit. */
+export async function assertTheReadIsTimeLimited(db: BmsDb): Promise<void> {
+  await inSite(async (site) => {
+    await readAs(site, null);
+    const { rows } = await site.txDb.execute<{ statement_timeout: string }>(sql`SHOW statement_timeout`);
+    expect(rows[0]?.statement_timeout).toBe("20s");
+  }, db);
+}

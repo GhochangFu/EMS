@@ -7,6 +7,8 @@ import {
   assertAllEightNodesInPresetOrder,
   assertAssetWindowsAreComputedOnce,
   assertForeignOrganizationAlarmIsNotCounted,
+  assertForUserIsTimeLimited,
+  assertMembersReadTelemetryOnce,
   assertMembersScanAlarmsOnce,
   assertOneReadCountsAllAndBreaksTiesById,
   assertSuppressedAlarmStillCounts,
@@ -115,6 +117,8 @@ describe.skipIf(!connectionString)("F3.32 — MimicNodesService", () => {
   it("A9 a suppressed open alarm still counts here (F4.426)", rolledBack(assertSuppressedAlarmStillCounts), 60_000);
   it("P1 the member windows are computed once (F4.426)", rolledBack(assertAssetWindowsAreComputedOnce), 60_000);
   it("P2 the members statement scans the alarms once (F4.426)", rolledBack(assertMembersScanAlarmsOnce), 60_000);
+  it("P3 the members statement reads telemetry once, with only nested loops left (F4.426)", rolledBack(assertMembersReadTelemetryOnce), 60_000);
+  it("M12 forUser runs under the page-read time limit (F4.426)", rolledBack(assertForUserIsTimeLimited), 60_000);
   it("A3 the six unassigned nodes answer topAlarm: null", rolledBack(assertUnassignedNodesHaveNoTopAlarm), 60_000);
   it(
     "A4 an assigned node with no open alarm answers topAlarm: null",

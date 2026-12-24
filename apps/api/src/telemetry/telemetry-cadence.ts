@@ -62,9 +62,20 @@ function learnedIntervalsCteSql(scope: string | null): string {
   return learnedCteSql(scope === null ? "" : `AND la.rtu_id IN (SELECT sa.rtu_id FROM bms.assets sa WHERE sa.id IN (${scope}))`);
 }
 
+/**
+ * `F4.426` — `MATERIALIZED` for a SCOPED CTE. A CTE referenced once is inlined, and a caller whose
+ * rows the planner underestimates then re-runs it per row: `live` per member, and `learned` (24
+ * hours of telemetry) per asset even inside a materialized `live` or `asset_windows`. A scoped CTE
+ * already holds only its caller's assets, so nothing is lost by computing it once. The unscoped
+ * form keeps its text: its callers read the whole fleet and were not part of the fault.
+ */
+function onceIf(scoped: boolean): string {
+  return scoped ? "MATERIALIZED " : "";
+}
+
 /** The `learned` CTE body with its RTU predicate (`""`, or an `AND la.rtu_id IN (...)` of this module's own text). */
 function learnedCteSql(rtuScope: string): string {
-  return `learned AS (
+  return `learned AS ${onceIf(rtuScope !== "")}(
   SELECT x.rtu_id, percentile_cont(0.5) WITHIN GROUP (ORDER BY 3600.0 / x.n) AS interval_seconds
   FROM (
     SELECT la.rtu_id, v.bucket, max(v.sample_count) AS n
@@ -85,8 +96,8 @@ function learnedCteSql(rtuScope: string): string {
  * newer than their own window. Use as `WITH ${liveAssetsCteSql()}` (or after the caller's own
  * CTEs). Unscoped by default (fleet-wide; the caller joins it against its own scope). A caller
  * that has already narrowed its assets passes `scopeAssetIdsSql`, a subquery text returning
- * `asset_id`s (for example `SELECT asset_id FROM members`); it limits both CTEs. That text is
- * the caller's own SQL, never request input (§4.4).
+ * `asset_id`s (for example `SELECT asset_id FROM members`); it limits both CTEs, and each is then
+ * computed once ({@link onceIf}). That text is the caller's own SQL, never request input (§4.4).
  *
  * The `time` predicate is the cap as a plan-time literal, not a bound parameter — TimescaleDB
  * excludes `point_values` chunks at plan time only for `now() - <literal interval>` (measured
@@ -97,7 +108,7 @@ function learnedCteSql(rtuScope: string): string {
 export function liveAssetsCteSql(scopeAssetIdsSql: string | null = null): string {
   const liveScope = scopeAssetIdsSql === null ? "" : `AND pv.asset_id IN (${scopeAssetIdsSql})`;
   return `${learnedIntervalsCteSql(scopeAssetIdsSql)},
-live AS (
+live AS ${onceIf(scopeAssetIdsSql !== null)}(
   SELECT n.asset_id
   FROM (
     SELECT pv.asset_id, max(pv.time) AS newest
