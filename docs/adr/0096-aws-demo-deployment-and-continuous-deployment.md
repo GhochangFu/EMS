@@ -66,8 +66,8 @@ with `admin123`.
    string and its `OIDC_JWKS_URI` stays inside the network.
 
 4. **Memory is bounded.** Every service has a `mem_limit` (Postgres 1 GiB,
-   Keycloak 768 MiB with a 512 MiB heap, `api` 768 MiB, `worker` 512 MiB, and
-   less for the rest), and the host has a 4 GiB swapfile at
+   Keycloak 768 MiB with a 512 MiB heap, `api` 768 MiB, `worker` 512 MiB;
+   the compose file has the rest), and the host has a 4 GiB swapfile at
    `/var/www/swapfile` with `vm.swappiness=10`.
 
 5. **The deploy key can do one thing.** GitHub holds the private half of a
@@ -181,7 +181,10 @@ does not generalise to any other host or broker.
 
 - Real PHE telemetry appears on the public demo URL, behind the Keycloak
   login, for every user whose scope includes `PHEWB`.
-- `ingest` uses 256 MiB at most (`mem_limit`).
+- `ingest` uses 512 MiB at most (`mem_limit`). Raised from 256 MiB on
+  2026-12-24: the container restarted four times in five minutes after a
+  deploy, and the kernel log for the last one names the cgroup limit (about
+  245 MB resident). Why it needs this much is not established.
 - An edit to `bms-ctl.sh` reaches the host only through `setup-server.sh`
   (decision 7 above); this amendment needs that re-run once after it merges.
 
