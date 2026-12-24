@@ -8,6 +8,8 @@ import { openIntegrationPool, requireIntegrationDb } from "../testing/integratio
 import {
   assertAMemberOfTwoGroupsCountsInBothTabs,
   assertTabStatusReadsOnlyItsMembersWindows,
+  assertTabStatusReadsTelemetryOnce,
+  assertTheReadIsTimeLimited,
   assertTabStatusScansAlarmsOnce,
   assertTheTabStatusLeavesOutForeignAlarms,
   assertForeignOrganizationIsNotFound,
@@ -97,4 +99,7 @@ describe.skipIf(!connectionString)("F3.73 — SiteWidgetsService (real database)
   it("S16 a member of two groups counts in both tabs (F4.426)", () => assertAMemberOfTwoGroupsCountsInBothTabs(db), 60_000);
   it("P1 the tab-status statement scans the alarms once (F4.426)", () => assertTabStatusScansAlarmsOnce(db), 60_000);
   it("P2 the tab-status statement reads its members' windows only (F4.426)", () => assertTabStatusReadsOnlyItsMembersWindows(db), 60_000);
+  it("P3 the tab-status statement reads telemetry once (F4.426)", () => assertTabStatusReadsTelemetryOnce(db, false), 60_000);
+  it("P4 and still once when only nested loops are left (F4.426)", () => assertTabStatusReadsTelemetryOnce(db, true), 60_000);
+  it("T1 the read's statements run under the time limit (F4.426)", () => assertTheReadIsTimeLimited(db), 60_000);
 });

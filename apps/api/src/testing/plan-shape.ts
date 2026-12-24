@@ -49,6 +49,7 @@ type PlanNode = {
   readonly "Relation Name"?: string;
   readonly "CTE Name"?: string;
   readonly "Chunks excluded during startup"?: number;
+  readonly "Subplan Name"?: string;
   readonly Plans?: readonly PlanNode[];
 };
 
@@ -67,19 +68,31 @@ export interface PlanScans {
   readonly relations: readonly string[];
   /** The CTEs scanned as CTEs. An inlined CTE never appears here. */
   readonly ctes: readonly string[];
+  /** Every telemetry scan's relation: `point_values` or a hypertable chunk. */
+  readonly telemetry: readonly string[];
+  /**
+   * Those of {@link telemetry} that no CTE owns: each may run again for every row it is joined to.
+   * A CTE inlined into another hides here, so assert its name in {@link ctes} too.
+   */
+  readonly telemetryOutsideCtes: readonly string[];
 }
+
+const isTelemetry = (relation: string): boolean => relation === "point_values" || CHUNK_RELATION.test(relation);
 
 /** The scans in one `EXPLAIN (FORMAT JSON)` row. */
 export function planScans(row: ExplainRow | undefined): PlanScans {
   const relations: string[] = [];
   const ctes: string[] = [];
-  const walk = (node: PlanNode): void => {
-    if (node["Relation Name"] !== undefined) relations.push(node["Relation Name"]);
+  const telemetryOutsideCtes: string[] = [];
+  const walk = (node: PlanNode, inCte: boolean): void => {
+    const relation = node["Relation Name"];
+    if (relation !== undefined) relations.push(relation);
+    if (relation !== undefined && !inCte && isTelemetry(relation)) telemetryOutsideCtes.push(relation);
     if (node["CTE Name"] !== undefined) ctes.push(node["CTE Name"]);
-    for (const child of node.Plans ?? []) walk(child);
+    for (const child of node.Plans ?? []) walk(child, inCte || (child["Subplan Name"]?.startsWith("CTE ") ?? false));
   };
-  walk(planRoot(row));
-  return { relations, ctes };
+  walk(planRoot(row), false);
+  return { relations, ctes, telemetry: relations.filter(isTelemetry), telemetryOutsideCtes };
 }
 
 /** `EXPLAIN (FORMAT JSON)` — no `ANALYZE` — of `statement` with its recorded parameters. */

@@ -25,6 +25,7 @@ import { orgSymbolsOf, type OrgSymbolRow } from "../mimic-layouts/mimic-org-symb
 import * as generatedSiteView from "../control-room/generated-site-view.service";
 import { assetWindowsCteSql, FRESHNESS_FLOOR_SECONDS } from "../telemetry/telemetry-cadence";
 import { FLEET_DRIZZLE, FLEET_POOL } from "../database/database.tokens";
+import { refuseWhenTimedOut, withLimitedRead, type ReadDb } from "../database/read-time-limit";
 
 import {
   assetOf,
@@ -149,27 +150,27 @@ export class MimicNodesService {
     if (!row) {
       throw new NotFoundException("Dashboard not found");
     }
-    return this.read(
-      row.organizationId,
-      dashboardId,
-      await this.accessControl.readableAssetIds(jwt),
-      Date.now(),
+    const readable = await this.accessControl.readableAssetIds(jwt);
+    return refuseWhenTimedOut(this.logger, `mimic-nodes, dashboard ${dashboardId}`, () =>
+      withLimitedRead(this.pool, (db) => this.read(row.organizationId, dashboardId, readable, Date.now(), db)),
     );
   }
 
   /**
    * The pool-only half. `readableAssetIds = null` reads every member; `[]` answers every node
-   * unassigned without statements (2) and (3).
+   * unassigned without statements (2) and (3). `forUser` passes the client of its time-limited
+   * transaction as `db` (`F4.426`), so every statement must go through `db`, never `this.pool`.
    */
   async read(
     organizationId: string,
     dashboardId: string,
     readableAssetIds: readonly string[] | null,
     nowMs: number,
+    db: ReadDb = this.pool,
   ): Promise<DashboardMimicNodesResponseDto> {
     const resolvedAt = new Date(nowMs).toISOString();
 
-    const widgetRows = await this.pool.query<WidgetRow>(
+    const widgetRows = await db.query<WidgetRow>(
       `
       SELECT COALESCE(dt.asset_group_id, nt.asset_group_id, d.asset_group_id) AS asset_group_id,
              w.id AS widget_id, w.config
@@ -211,7 +212,7 @@ export class MimicNodesService {
 
     const { widgets, stateMaps } = await this.resolveWidgets(organizationId, parsedWidgets, readableAssetIds, nowMs, {
       dashboardId,
-    });
+    }, db);
     return { dashboardId, resolvedAt, widgets, stateMaps };
   }
 
@@ -236,6 +237,7 @@ export class MimicNodesService {
       readableAssetIds,
       nowMs,
       { previewLayoutId: layoutId },
+      this.pool,
     );
     return { dashboardId: layoutId, resolvedAt, widgets, stateMaps };
   }
@@ -250,13 +252,14 @@ export class MimicNodesService {
     readableAssetIds: readonly string[] | null,
     nowMs: number,
     context: ResolveContext,
+    db: ReadDb,
   ): Promise<Pick<DashboardMimicNodesResponseDto, "widgets" | "stateMaps">> {
     const layoutIds = [
       ...new Set(parsedWidgets.flatMap((widget) => (widget.source === "layout" ? [widget.layoutId] : []))),
     ];
     const layouts =
       layoutIds.length > 0
-        ? await this.readLayouts(organizationId, layoutIds)
+        ? await this.readLayouts(organizationId, layoutIds, db)
         : new Map<string, MimicLayoutGeometryDto>();
 
     const widgets: ParsedWidget[] = [];
@@ -303,7 +306,7 @@ export class MimicNodesService {
     let classicLive: Awaited<ReturnType<typeof readClassicLive>> | undefined;
 
     if (groupIds.length > 0 && (readableAssetIds === null || readableAssetIds.length > 0)) {
-      const memberRows = await this.pool.query<MemberRow>(
+      const memberRows = await db.query<MemberRow>(
         `
         -- F4.350 (ADR 0075 Amendment 3): each member's window, from its own RTU, folded into this
         -- statement so the read keeps its statement count.
@@ -382,10 +385,10 @@ export class MimicNodesService {
       const listed = listedPairs(widgets, nodesOf, members);
       // `F4.427` (ADR 0145): only when a layout read here carries a classic drawing.
       if ([...layouts.values()].some((layout) => layout.classic !== undefined)) {
-        classicLive = await readClassicLive(this.pool, organizationId, shownIds, listed.pointKeys);
+        classicLive = await readClassicLive(db, organizationId, shownIds, listed.pointKeys);
       }
       if (shownIds.length > 0) {
-        const pointRows = await this.pool.query<PointRow>(
+        const pointRows = await db.query<PointRow>(
           `
           SELECT
             sa.id AS asset_id,
@@ -480,7 +483,7 @@ export class MimicNodesService {
           ...new Set([...statePointsByAsset.values()].flatMap((points) => points.map((point) => point.pointKey))),
         ];
         if (stateKeys.length > 0) {
-          const stateRows = await this.pool.query<StateMapRow>(
+          const stateRows = await db.query<StateMapRow>(
             `
             SELECT pks.point_key_code, pks.value, pks.label, pks.tone
             FROM bms.point_key_states pks
@@ -605,8 +608,9 @@ export class MimicNodesService {
   private async readLayouts(
     organizationId: string,
     layoutIds: readonly string[],
+    db: ReadDb,
   ): Promise<Map<string, MimicLayoutGeometryDto>> {
-    const nodeRows = await this.pool.query<LayoutNodeRow>(
+    const nodeRows = await db.query<LayoutNodeRow>(
       `
       SELECT l.id AS layout_id, l.name, l.canvas_w, l.canvas_h,
              -- F4.427: the drawing on the layout's first row only, never once per node.
@@ -650,7 +654,7 @@ export class MimicNodesService {
       return layouts;
     }
 
-    const pipeRows = await this.pool.query<LayoutPipeRow>(
+    const pipeRows = await db.query<LayoutPipeRow>(
       `
       SELECT p.layout_id, f.key AS from_key, t.key AS to_key
       FROM bms.mimic_layout_pipes p
@@ -673,7 +677,7 @@ export class MimicNodesService {
     // statements. Every table carries `organization_id = $2` — the fleet pool bypasses RLS — and
     // each row is re-checked by the response contract (`orgSymbolsOf`).
     if (nodeRows.rows.some((row) => row.org_symbol_key !== null)) {
-      const symbolRows = await this.pool.query<LayoutOrgSymbolRow>(
+      const symbolRows = await db.query<LayoutOrgSymbolRow>(
         `
         SELECT un.layout_id, s.id, s.library_id, s.key, s.label, s.group_code, sl.style,
                s.view_box, s.shapes, s.active, s.source_filename, s.sha256, s.updated_at

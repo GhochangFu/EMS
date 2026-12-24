@@ -112,7 +112,7 @@ describe("F4.350 — the freshness window has one source (ADR 0075 Amendment 3)"
   });
 
   it("the live CTE yields one row per asset (GROUP BY asset_id), so joining it cannot fan out a row", () => {
-    expect(code(CADENCE)).toMatch(/live AS \(\s*SELECT n\.asset_id[\s\S]*GROUP BY pv\.asset_id/);
+    expect(code(CADENCE)).toMatch(/live AS \$\{onceIf\([^`]*?\)\}\(\s*SELECT n\.asset_id[\s\S]*GROUP BY pv\.asset_id/);
   });
 
   it("the live CTE prunes chunks with the cap as a plan-time literal, then applies the window to each asset's newest sample", () => {
@@ -200,8 +200,8 @@ describe("F3.16 — the RTU window is the asset window", () => {
     const source = code(CADENCE);
     expect(source).toMatch(/export function rtuWindowsCteSql\(scopeRtuIdsSql: string\): string/);
     expect(source).toMatch(/rtu_windows AS \(\s*SELECT r\.id AS rtu_id, \$\{ASSET_WINDOW_SECONDS_SQL\} AS window_seconds/);
-    // One `learned AS (` body in the module: the asset and RTU forms share it.
-    expect((source.match(/learned AS \(/g) ?? []).length).toBe(1);
+    // One `learned` body in the module: the asset and RTU forms share it.
+    expect((source.match(/learned AS \$\{onceIf\([^`]*?\)\}\(/g) ?? []).length).toBe(1);
   });
 });
 

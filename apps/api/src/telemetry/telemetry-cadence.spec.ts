@@ -2,10 +2,13 @@ import { expect } from "vitest";
 
 import {
   ASSET_WINDOW_SECONDS_SQL,
+  assetWindowsCteSql,
   FRESHNESS_CAP_SECONDS,
   FRESHNESS_FLOOR_SECONDS,
   FRESHNESS_INTERVAL_FACTOR,
   LIVE_ASSETS_CTE_SQL,
+  liveAssetsCteSql,
+  rtuWindowsCteSql,
   windowSecondsFor,
 } from "./telemetry-cadence";
 
@@ -65,4 +68,14 @@ export function assertTheSqlStatesTheSameRule(): void {
   expect(ASSET_WINDOW_SECONDS_SQL.indexOf("r.expected_interval_seconds")).toBeLessThan(
     ASSET_WINDOW_SECONDS_SQL.indexOf("l.interval_seconds"),
   );
+}
+
+/** C9 — `F4.426`: each scoped form computes its CTEs once; the unscoped one asks for nothing. */
+export function assertOnlyTheScopedFormsAreMaterialized(): void {
+  const scope = "SELECT id FROM scoped";
+  expect(LIVE_ASSETS_CTE_SQL).not.toContain("MATERIALIZED");
+  for (const text of [liveAssetsCteSql(scope), assetWindowsCteSql(scope), rtuWindowsCteSql(scope)]) {
+    expect(text).toContain("learned AS MATERIALIZED (");
+  }
+  expect(liveAssetsCteSql(scope)).toContain("live AS MATERIALIZED (");
 }

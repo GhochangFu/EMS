@@ -1,4 +1,4 @@
-import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { alarms, alarmSeverities, assetGroups, assets, dashboards, dashboardTabs, locations, rtus } from "@bms/db";
@@ -20,6 +20,7 @@ import {
 } from "../assets/asset-role-summary.service";
 import { AccessControlService } from "../auth/access-control.service";
 import { FLEET_DRIZZLE, TENANT_DRIZZLE } from "../database/database.tokens";
+import { limitStatements, refuseWhenTimedOut } from "../database/read-time-limit";
 import { withTenant, type BmsTx } from "../database/tenant-context";
 import { liveAssetsCteSql } from "../telemetry/telemetry-cadence";
 import { readBreakerRows } from "./breaker-rows";
@@ -105,9 +106,15 @@ export interface TabStatusRow extends Record<string, unknown> {
  * dashboard's own `assetGroupId`; it is read only when the caller may read it (security L1). A
  * group-less tab of a location, organization or asset dashboard (its Overview, or a legacy canvas)
  * answers `[]`.
+ *
+ * **Time limit (`F4.426`).** Each statement of the tenant transaction has `READ_STATEMENT_TIMEOUT_MS`;
+ * one that runs over answers 503, and the page keeps its last values. The role summary runs after it,
+ * in its own transaction, and is not limited.
  */
 @Injectable()
 export class SiteWidgetsService {
+  private readonly logger = new Logger(SiteWidgetsService.name);
+
   constructor(
     @Inject(FLEET_DRIZZLE) private readonly fleetDb: BmsDb,
     @Inject(TENANT_DRIZZLE) private readonly tenantDb: BmsDb,
@@ -155,7 +162,11 @@ export class SiteWidgetsService {
     nowMs: number,
   ): Promise<SiteWidgetsResponse> {
     const organizationId = dashboard.organizationId;
-    const { assetIds, groupIds, active, summary, tabs, breakerRows } = await withTenant(this.tenantDb, organizationId, async (tx) => {
+    const { assetIds, groupIds, active, summary, tabs, breakerRows } = await refuseWhenTimedOut(
+      this.logger,
+      `site-widgets, dashboard ${dashboard.id}`,
+      () => withTenant(this.tenantDb, organizationId, async (tx) => {
+      await limitStatements(tx);
       let scope: DashboardAssetScope = {
         locationId: dashboard.locationId,
         assetGroupId: dashboard.assetGroupId,
@@ -209,7 +220,7 @@ export class SiteWidgetsService {
         tabs: await tabStatuses(tx, organizationId, dashboard.id, readableAssetIds),
         breakerRows: await readBreakerRows(tx, organizationId, breakerGroupId, scopedIds, nowMs),
       };
-    });
+    }));
 
     const roles = await this.roleSummary.summarize([...assetIds], { groupIds });
     return {

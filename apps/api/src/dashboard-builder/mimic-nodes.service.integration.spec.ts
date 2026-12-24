@@ -580,6 +580,15 @@ export async function assertMembersScanAlarmsOnce(client: pg.PoolClient): Promis
   expect((await memberScans(client)).relations.filter((name) => name === "alarms")).toEqual(["alarms"]);
 }
 
+/** P3 — `F4.426`: with only nested loops left, the members statement still reads telemetry once. */
+export async function assertMembersReadTelemetryOnce(client: pg.PoolClient): Promise<void> {
+  for (const join of ["hashjoin", "mergejoin", "material"]) await client.query(`SET LOCAL enable_${join} = off`);
+  const scans = await memberScans(client);
+  expect(scans.telemetry.length, "control: the plan reads telemetry").toBeGreaterThan(0);
+  expect(scans.telemetryOutsideCtes).toEqual([]);
+  expect(scans.ctes).toEqual(expect.arrayContaining(["asset_windows", "learned"]));
+}
+
 // ---------------------------------------------------------------- forUser() cases
 
 const JWT = { sub: "f332-fixture" } as unknown as JwtPayload;
@@ -977,4 +986,12 @@ export async function assertNodeAssetCarriesRtuAndLocationNames(client: pg.PoolC
   const ro = nodeOf(dto, "ro").asset;
   expect([wtp?.assetRtuName, wtp?.assetLocationName]).toEqual(["F4.316 mimic RTU", "F3.32 mimic fixture site"]);
   expect([ro?.assetRtuName, ro?.assetLocationName]).toEqual([null, "F3.32 mimic fixture site"]);
+}
+
+/** T1 — `F4.426`: `forUser` runs the dashboard's statements under the page-read time limit. */
+export async function assertForUserIsTimeLimited(client: pg.PoolClient): Promise<void> {
+  const train = await seedTrain(client);
+  await authorizedService(client, [train.organizationId]).forUser(JWT, train.dashboardId);
+  const { rows } = await client.query<{ statement_timeout: string }>("SHOW statement_timeout");
+  expect(rows[0]?.statement_timeout).toBe("20s");
 }

@@ -1,8 +1,7 @@
-import type { Pool } from "pg";
-
 import type { MimicOpenAlarm } from "@bms/shared";
 import { MIMIC_OPEN_ALARMS_MAX } from "@bms/shared";
 
+import type { ReadDb } from "../database/read-time-limit";
 import { toIsoString } from "./mimic-nodes.pure";
 
 interface OpenAlarmRow {
@@ -29,7 +28,7 @@ export type ClassicLive = { readonly openAlarms: MimicOpenAlarm[]; readonly boun
  * statements it ran before.
  */
 export async function readClassicLive(
-  pool: Pool,
+  db: ReadDb,
   organizationId: string,
   assetIds: readonly string[],
   pointKeys: readonly string[],
@@ -37,21 +36,20 @@ export async function readClassicLive(
   if (assetIds.length === 0) {
     return new Map();
   }
-  const [alarms, bound] = await Promise.all([
-    readOpenAlarms(pool, organizationId, assetIds),
-    pool.query<{ asset_id: string; keys: string[] }>(
-      `
-      SELECT ap.asset_id, array_agg(ap.point_key ORDER BY ap.point_key) AS keys
-      FROM bms.asset_points ap
-      WHERE ap.asset_id = ANY($1::uuid[])
-        AND ap.organization_id = $2
-        AND ap.active = true
-        AND ap.point_key = ANY($3::text[])
-      GROUP BY ap.asset_id
-      `,
-      [assetIds, organizationId, [...new Set(pointKeys)]],
-    ),
-  ]);
+  // One after the other: `db` may be the single client of a time-limited transaction (`F4.426`).
+  const alarms = await readOpenAlarms(db, organizationId, assetIds);
+  const bound = await db.query<{ asset_id: string; keys: string[] }>(
+    `
+    SELECT ap.asset_id, array_agg(ap.point_key ORDER BY ap.point_key) AS keys
+    FROM bms.asset_points ap
+    WHERE ap.asset_id = ANY($1::uuid[])
+      AND ap.organization_id = $2
+      AND ap.active = true
+      AND ap.point_key = ANY($3::text[])
+    GROUP BY ap.asset_id
+    `,
+    [assetIds, organizationId, [...new Set(pointKeys)]],
+  );
   const keys = new Map(bound.rows.map((row) => [row.asset_id, row.keys]));
   return new Map(assetIds.map((id) => [id, { openAlarms: alarms.get(id) ?? [], boundPoints: keys.get(id) ?? [] }]));
 }
@@ -66,12 +64,12 @@ export async function readClassicLive(
  * tables is the isolation (ADR 0043 Amendment 3), and the ids are already the caller's readable ones.
  */
 async function readOpenAlarms(
-  pool: Pool,
+  db: ReadDb,
   organizationId: string,
   assetIds: readonly string[],
 ): Promise<ReadonlyMap<string, MimicOpenAlarm[]>> {
   const byAsset = new Map<string, MimicOpenAlarm[]>();
-  const { rows } = await pool.query<OpenAlarmRow>(
+  const { rows } = await db.query<OpenAlarmRow>(
     `
     SELECT sa.id AS asset_id, oa.severity, oa.tone, oa.label, oa.message, oa.raised_at, oa.point_key, oa.operator, oa.acknowledged
     FROM unnest($1::uuid[]) AS sa(id)
