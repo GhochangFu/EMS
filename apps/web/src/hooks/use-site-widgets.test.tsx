@@ -5,6 +5,7 @@ import { cleanup } from "@testing-library/react";
 import {
   anAlarmEventInvalidatesTheCatalogValuesRead,
   anAlarmEventInvalidatesTheSiteWidgetsRead,
+  onlyAnAcknowledgementInvalidatesTheMimicRead,
 } from "./use-site-widgets.spec";
 
 /**
@@ -22,5 +23,9 @@ describe("F3.73 useSiteWidgetsAlarmRefresh", () => {
 
   it("an alarm event invalidates the catalog-values read, so the alarm tile moves with the rail", () => {
     anAlarmEventInvalidatesTheCatalogValuesRead();
+  });
+
+  it("only an acknowledgement invalidates the mimic read (ADR 0145 Amendment 1)", () => {
+    onlyAnAcknowledgementInvalidatesTheMimicRead();
   });
 });

@@ -1,6 +1,8 @@
 import { useId } from "react";
 
-import type { MimicClassicDrawing, MimicClassicItem, MimicClassicPipe, MimicClassicPlate, MimicNodeDto, PointKeyStateMapDto } from "@bms/shared";
+import type { MimicClassicDrawing, MimicClassicFlow, MimicClassicItem, MimicClassicPipe, MimicClassicPlate, MimicNodeDto, PointKeyStateMapDto } from "@bms/shared";
+
+import { mimicClassicPipeFlows } from "@bms/shared/contracts";
 
 import type { SiteLiveReadings } from "../../hooks/use-site-live-readings";
 import {
@@ -8,14 +10,18 @@ import {
   CLASSIC_MEDIUM,
   CLASSIC_PIPE_W,
   classicPipePath,
+  classicPlateAlarms,
   classicReader,
   NO_CLASSIC_READER,
   type ClassicReader,
 } from "../../lib/mimic-classic";
 import {
   CLASSIC_FLOW_TEXT,
+  classicAcknowledged,
+  classicAcknowledgedText,
   classicBreakerMain,
   classicStateText,
+  combineClassicFlow,
   deriveClassicFlow,
   deriveClassicState,
   type ClassicFlowState,
@@ -33,7 +39,7 @@ type MimicClassicSceneProps = {
   readonly drawing: MimicClassicDrawing;
   readonly nodes: readonly MimicNodeDto[];
   readonly readings: SiteLiveReadings;
-  /** The widget's motion setting: moving dashes on a flowing pipe. The words do not depend on it. */
+  /** The widget's motion setting: flowing pipes, running drives, bubbles and blinks. The words do not depend on it. */
   readonly motion?: boolean;
   /** Which value of a breaker's point means which state (ADR 0088). */
   readonly stateMaps?: readonly PointKeyStateMapDto[];
@@ -99,7 +105,7 @@ export function MimicClassicScene({ title, drawing, nodes, readings, motion = tr
   const equipment = pick("equipment").map(({ item, reader }) => {
     const binding = item.state === undefined ? undefined : bindings.get(item.state);
     const state: ClassicState | null = binding === undefined ? null : deriveClassicState(binding, reader.sample);
-    return { item, state, topAlarm: reader.topAlarm, assetCode: reader.assetCode };
+    return { item, state, topAlarm: reader.topAlarm, assetCode: reader.assetCode, acknowledged: classicAcknowledged(reader.openAlarms, reader.hiddenAlarms) };
   });
   const breakers = pick("breaker");
   const states = [
@@ -108,20 +114,27 @@ export function MimicClassicScene({ title, drawing, nodes, readings, motion = tr
   ];
   const alarms = new Set(
     [
-      ...equipment.map(({ item, topAlarm }) => ({ name: item.label ?? item.key, topAlarm })),
-      ...breakers.map(({ item, reader }) => ({ name: item.label ?? item.key, topAlarm: reader.topAlarm })),
-      ...vessels.map(({ item, reader }) => ({ name: item.label ?? item.key, topAlarm: reader.topAlarm })),
-      ...plates.map(({ item, reader }) => ({ name: item.tag ?? item.key, topAlarm: reader.topAlarm })),
-    ].flatMap(({ name, topAlarm }) => (topAlarm === null ? [] : [`${name}: ${topAlarm.label}, ${topAlarm.message}`])),
+      ...equipment.map(({ item, topAlarm, acknowledged }) => ({ name: item.label ?? item.key, topAlarm, acknowledged })),
+      ...[...breakers, ...vessels].map(({ item, reader }) => ({ name: item.label ?? item.key, topAlarm: reader.topAlarm, acknowledged: classicAcknowledged(reader.openAlarms, reader.hiddenAlarms) })),
+      ...plates.map(({ item, reader }) => {
+        const own = classicPlateAlarms(reader, new Set(item.rows.map((r) => r.point)), platedPoints.get(assetOf(item)) ?? new Set());
+        const topAlarm = own[0] ?? (reader.openAlarms.length === 0 ? reader.topAlarm : null);
+        return { name: item.tag ?? item.key, topAlarm, acknowledged: classicAcknowledged(own, reader.hiddenAlarms) };
+      }),
+    ].flatMap(({ name, topAlarm, acknowledged }) =>
+      topAlarm === null ? [] : [`${name}: ${topAlarm.label}, ${topAlarm.message}${classicAcknowledgedText(acknowledged)}`],
+    ),
   );
   const { canvas } = drawing;
+  const flowOf = (flow: MimicClassicFlow): ClassicFlowState => {
+    const read = classicReader(flow.source, byKey, readings, stateMaps);
+    return deriveClassicFlow(flow, flow.state === undefined ? undefined : bindings.get(flow.state), read.sample, read.breaker);
+  };
   const pipes = drawing.pipes.map((pipe) => {
-    const { flow } = pipe;
-    const read = classicReader(flow?.source, byKey, readings, stateMaps);
-    const binding = flow?.state === undefined ? undefined : bindings.get(flow.state);
-    const state = flow === undefined ? null : deriveClassicFlow(flow, binding, read.sample, read.breaker);
+    const state = combineClassicFlow(mimicClassicPipeFlows({ ...pipe, flowAny: undefined }).map(flowOf), (pipe.flowAny ?? []).map(flowOf));
     return { pipe, state, look: pipeLook(pipe, state), ...classicPipePath(pipe), width: pipe.width ?? CLASSIC_PIPE_W };
   });
+  const airOf = new Map(pipes.map(({ pipe, state }) => [pipe.key, state]));
   const flows = pipes.flatMap(({ pipe, state }) => (state === null ? [] : [`${pipe.key.replace(/_/g, " ")} ${CLASSIC_FLOW_TEXT[state]}`]));
   const ariaLabel = [
     title,
@@ -173,6 +186,9 @@ export function MimicClassicScene({ title, drawing, nodes, readings, motion = tr
           topAlarm={reader.topAlarm}
           hatchId={hatchId}
           uid={uid}
+          air={item.airPipe === undefined ? null : (airOf.get(item.airPipe) ?? null)}
+          acknowledged={classicAcknowledged(reader.openAlarms, reader.hiddenAlarms)}
+          motion={motion}
         />
       ))}
 
@@ -207,12 +223,21 @@ export function MimicClassicScene({ title, drawing, nodes, readings, motion = tr
         </g>
       ))}
 
-      {equipment.map(({ item, state, topAlarm, assetCode }) => (
-        <ClassicEquipment key={item.key} item={item} state={state} topAlarm={topAlarm} palette={drawing.palette} assetCode={assetCode} />
+      {equipment.map(({ item, state, topAlarm, assetCode, acknowledged }) => (
+        <ClassicEquipment
+          key={item.key}
+          item={item}
+          state={state}
+          topAlarm={topAlarm}
+          palette={drawing.palette}
+          assetCode={assetCode}
+          acknowledged={acknowledged}
+          motion={motion}
+        />
       ))}
 
       {breakers.map(({ item, reader }) => (
-        <ClassicBreaker key={item.key} item={item} reader={reader} palette={drawing.palette} />
+        <ClassicBreaker key={item.key} item={item} reader={reader} palette={drawing.palette} motion={motion} />
       ))}
 
       {pick("arrow").map(({ item }) => {
@@ -266,7 +291,7 @@ export function MimicClassicScene({ title, drawing, nodes, readings, motion = tr
       ))}
 
       {plates.map(({ item, reader }) => (
-        <ClassicPlate key={item.key} item={item} reader={reader} platedPoints={platedPoints.get(assetOf(item))} />
+        <ClassicPlate key={item.key} item={item} reader={reader} platedPoints={platedPoints.get(assetOf(item))} motion={motion} />
       ))}
     </svg>
   );

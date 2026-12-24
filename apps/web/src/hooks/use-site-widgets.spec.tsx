@@ -6,6 +6,7 @@ import { expect, vi } from "vitest";
 import type { AlarmSocketEvent } from "@bms/shared";
 
 import { catalogValuesQueryPrefix } from "./use-dashboard-telemetry";
+import { mimicNodesQueryPrefix } from "./use-mimic-nodes";
 import { siteWidgetsQueryPrefix, useSiteWidgetsAlarmRefresh } from "./use-site-widgets";
 
 /**
@@ -25,13 +26,15 @@ vi.mock("./use-alarms-socket", () => ({
 
 const DASHBOARD_ID = "11111111-1111-4111-8111-111111111111";
 const SITE_WIDGETS_KEY = [...siteWidgetsQueryPrefix, DASHBOARD_ID, null] as const;
+const MIMIC_KEY = [...mimicNodesQueryPrefix, DASHBOARD_ID] as const;
 const CATALOG_KEY = [...catalogValuesQueryPrefix, DASHBOARD_ID] as const;
 
 /** Seeds one site-widgets and one catalog-values entry, mounts the hook, and fires one alarm event. */
-function fireOneAlarmEvent(): QueryClient {
+function fireOneAlarmEvent(event: Partial<AlarmSocketEvent> = {}): QueryClient {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   qc.setQueryData(SITE_WIDGETS_KEY, { seeded: true });
   qc.setQueryData(CATALOG_KEY, { values: [] });
+  qc.setQueryData(MIMIC_KEY, { widgets: [] });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   );
@@ -39,7 +42,7 @@ function fireOneAlarmEvent(): QueryClient {
   renderHook(() => useSiteWidgetsAlarmRefresh(), { wrapper });
   expect(socket.handler).not.toBeNull();
   act(() => {
-    socket.handler?.({} as AlarmSocketEvent);
+    socket.handler?.(event as AlarmSocketEvent);
   });
   return qc;
 }
@@ -54,4 +57,10 @@ export function anAlarmEventInvalidatesTheSiteWidgetsRead(): void {
 export function anAlarmEventInvalidatesTheCatalogValuesRead(): void {
   const qc = fireOneAlarmEvent();
   expect(qc.getQueryState(CATALOG_KEY)?.isInvalidated).toBe(true);
+}
+
+/** ADR 0145 Amendment 1: a mimic's mark stops blinking on the acknowledgement; no other event re-reads the mimic. */
+export function onlyAnAcknowledgementInvalidatesTheMimicRead(): void {
+  expect(fireOneAlarmEvent({ type: "acknowledged" }).getQueryState(MIMIC_KEY)?.isInvalidated).toBe(true);
+  expect(fireOneAlarmEvent({ type: "created" }).getQueryState(MIMIC_KEY)?.isInvalidated).toBe(false);
 }

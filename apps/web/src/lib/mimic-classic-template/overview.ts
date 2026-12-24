@@ -3,6 +3,7 @@ import {
   arrow,
   CHLORINE_SUPPLY,
   equipment,
+  fedBy,
   FLOW,
   flows,
   IDLE_PUMP,
@@ -24,16 +25,19 @@ import {
 } from "./build";
 
 const PUMPS = [
-  { tag: "P-1", role: "stp-pump-1", x: 120 },
-  { tag: "P-2", role: "stp-pump-2", x: 148 },
-  { tag: "P-3", role: "stp-pump-3", x: 176 },
-  { tag: "P-4", role: "stp-pump-4", x: 204 },
+  // 33 px apart, so a site's five-letter tags fit under them.
+  { tag: "P-1", role: "stp-pump-1", x: 116 },
+  { tag: "P-2", role: "stp-pump-2", x: 149 },
+  { tag: "P-3", role: "stp-pump-3", x: 182 },
+  { tag: "P-4", role: "stp-pump-4", x: 215 },
 ] as const;
 
 const BASINS = [
   { n: 1, role: "stp-basin-1", y: 120 },
   { n: 2, role: "stp-basin-2", y: 260 },
 ] as const;
+
+const CENTRIFUGES = ["stp-drive-2", "stp-drive-3"] as const;
 
 /** Tab 1 — the whole plant as one process line, left to right, with the sludge line below it. */
 export const OVERVIEW = view({
@@ -83,7 +87,7 @@ export const OVERVIEW = view({
   pipes: [
     pipe("inlet_pipe", "process", [86, 230, 100, 230]),
     ...PUMPS.map((p) => pipe(`riser_${p.x}`, "process_dark", [p.x, 243, p.x, 174], { width: 4, ...flows(p.role, "pump") })),
-    pipe("header", "process_dark", [120, 174, 300, 174, 300, 230, 396, 230]),
+    pipe("header", "process_dark", [116, 174, 300, 174, 300, 230, 396, 230], fedBy(PUMPS.map((p) => p.role), "pump")),
     pipe("to_basin_1", "process", [396, 230, 396, 160, 410, 160]),
     pipe("to_basin_2", "process", [396, 230, 396, 300, 410, 300]),
     pipe("air_1", "black", [623, 350, 600, 350, 600, 180, 580, 180], { width: 4, ...flows("stp-blower-3", "blower") }),
@@ -95,10 +99,12 @@ export const OVERVIEW = view({
     pipe("sludge_out", "sludge", [430, 340, 430, 398, 360, 398], { width: 4, arrow: true }),
     pipe("overflow", "decant", [250, 396, 175, 396, 175, 420], { width: 4, arrow: true }),
     pipe("thickened", "sludge", [305, 460, 305, 474, 450, 474], { width: 4 }),
-    pipe("feed_1", "sludge", [550, 450, 656, 450], { width: 4, ...flows("stp-drive-2", "motor") }),
+    pipe("feed_main", "sludge", [550, 450, 590, 450], { width: 4, ...fedBy(CENTRIFUGES, "motor") }),
+    pipe("feed_1", "sludge", [590, 450, 656, 450], { width: 4, ...flows("stp-drive-2", "motor") }),
     pipe("feed_2", "sludge", [590, 450, 590, 410, 770, 410, 770, 450, 786, 450], { width: 4, ...flows("stp-drive-3", "motor") }),
     pipe("cake_1", "black", [700, 478, 700, 500, 890, 500, 890, 455], { width: 3, ...flows("stp-drive-2", "motor") }),
-    pipe("cake_2", "black", [876, 455, 908, 455], { width: 3, ...flows("stp-drive-3", "motor") }),
+    pipe("cake_2", "black", [876, 455, 890, 455], { width: 3, ...flows("stp-drive-3", "motor") }),
+    pipe("cake_main", "black", [890, 455, 908, 455], { width: 3, ...fedBy(CENTRIFUGES, "motor") }),
   ],
   sample: {
     "ht-panel": { kw: 142.6 },

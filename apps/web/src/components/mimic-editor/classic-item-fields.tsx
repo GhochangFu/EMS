@@ -97,7 +97,7 @@ export function ClassicItemFields({ layout, item, roles, onEdit }: ClassicItemFi
           options={[{ value: "", text: "None (plain artwork)" }, ...rules.map((b) => ({ value: b.name, text: b.name }))]}
         />
       ) : null}
-      {item.type === "vessel" ? <ClassicVesselFields vessel={item} onChange={set} /> : null}
+      {item.type === "vessel" ? <ClassicVesselFields vessel={item} pipes={layout.classic?.pipes ?? []} onChange={set} /> : null}
       {item.type === "plate" ? <ClassicPlateFields plate={item} onChange={set} /> : null}
       {item.type === "breaker" ? <CheckField label="ON / OFF / TRIP lamps" checked={item.lamps === true} onChange={(on) => set({ ...item, lamps: on ? true : undefined })} /> : null}
       {item.type === "box" ? <CheckField label="Solid title bar" checked={item.solid === true} onChange={(on) => set({ ...item, solid: on ? true : undefined })} /> : null}

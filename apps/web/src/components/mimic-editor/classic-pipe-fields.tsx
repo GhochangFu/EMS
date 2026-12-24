@@ -1,14 +1,15 @@
+import { useState } from "react";
+
 import type { MimicClassicPipe } from "@bms/shared";
 import { MIMIC_CLASSIC_BOUNDS, mimicClassicMediumSchema } from "@bms/shared/contracts";
 
-import { fanOutUnit, readRole, replaceClassicPipe, rerouteClassicPipe, UNSET_POINT } from "../../lib/mimic-classic-editor";
+import { replaceClassicPipe, rerouteClassicPipe } from "../../lib/mimic-classic-editor";
 import { movePoint, removePoint } from "../../lib/mimic-classic-route";
 import type { EditorLayout } from "../../lib/mimic-editor";
 import { CheckField } from "./check-field";
 import { ChoiceField } from "./choice-field";
-import { ClassicSourceField } from "./classic-source-field";
+import { ClassicFlowFields } from "./classic-flow-fields";
 import { DraftField } from "./draft-field";
-import { PointSelect } from "./point-select";
 
 export type ClassicPipeFieldsProps = {
   layout: EditorLayout;
@@ -27,22 +28,11 @@ const MEDIUM: Readonly<Record<MimicClassicPipe["medium"], string>> = {
 };
 const BUTTON = "surface-field px-1.5 py-0.5 text-3xs text-ink disabled:opacity-50";
 
-/** `F4.427` / ADR 0145 — a pipe's colour, look, flow source and corners. */
+/** `F4.427` / ADR 0145 — a pipe's colour, look, flow sources and corners. */
 export function ClassicPipeFields({ layout, pipe, roles, onEdit }: ClassicPipeFieldsProps) {
   const set = (next: MimicClassicPipe): void => onEdit((l) => replaceClassicPipe(l, next));
-  const { flow } = pipe;
-  const rules = layout.classic?.bindings ?? [];
-  const how = flow === undefined ? "" : flow.breaker === true ? "breaker" : flow.signal !== undefined ? "signal" : (flow.state ?? "");
-  const setRole = (role: string | null): void =>
-    onEdit((l) => {
-      if (role === null) return replaceClassicPipe(l, { ...pipe, flow: undefined });
-      const read = readRole(l, role);
-      if (read.source === null) return l;
-      const first = rules[0]?.name;
-      const by = first === undefined ? { signal: { point: UNSET_POINT } } : { state: first };
-      const next = replaceClassicPipe(read.layout, { ...pipe, flow: flow === undefined ? { source: read.source, ...by } : { ...flow, source: read.source } });
-      return next === read.layout ? l : next;
-    });
+  /** The place a source is being added at: its row shows until one is stored there, so a refused one stays open. */
+  const [adding, setAdding] = useState<{ readonly list: "flowAll" | "flowAny"; readonly at: number } | null>(null);
   return (
     <fieldset className="space-y-2" data-testid="classic-pipe-fields">
       <legend className="text-xs font-semibold uppercase text-ink-muted">Pipe · {pipe.key}</legend>
@@ -59,53 +49,25 @@ export function ClassicPipeFields({ layout, pipe, roles, onEdit }: ClassicPipeFi
       <CheckField label="Dashed" checked={pipe.dashed === true} onChange={(on) => set({ ...pipe, dashed: on ? true : undefined })} />
       <CheckField label="Arrowhead at the end" checked={pipe.arrow === true} onChange={(on) => set({ ...pipe, arrow: on ? true : undefined })} />
 
-      <fieldset className="space-y-2 rounded border border-line p-2">
-        <legend className="text-3xs font-semibold uppercase text-ink-muted">Flow comes from</legend>
-        <ClassicSourceField
-          layout={layout}
-          source={flow?.source}
-          roles={roles}
-          onRole={setRole}
-          onMember={(member) =>
-            onEdit((l) => {
-              if (flow === undefined) return l;
-              const next = replaceClassicPipe(l, { ...pipe, flow: { ...flow, source: { unit: flow.source.unit, ...(member === 0 ? {} : { member }) } } });
-              return member === 0 || next === l ? next : fanOutUnit(next, flow.source.unit);
-            })
-          }
-        />
-        {flow === undefined ? (
-          <p className="text-3xs text-ink-muted">With no source the pipe keeps its colour and never moves.</p>
-        ) : (
-          <ChoiceField
-            label="Flows while"
-            value={how}
-            onChange={(next) => {
-              const { source } = flow;
-              set({ ...pipe, flow: next === "breaker" ? { source, breaker: true } : next === "signal" ? { source, signal: { point: UNSET_POINT } } : { source, state: next } });
-            }}
-            options={[
-              ...rules.map((b) => ({ value: b.name, text: b.kind === "drive" ? `Running, by rule "${b.name}"` : `Open, by rule "${b.name}"` })),
-              { value: "signal", text: "One point is on" },
-              { value: "breaker", text: "Its breaker is closed" },
-            ]}
-          />
-        )}
-        {flow?.signal === undefined ? null : (
-          <>
-            <PointSelect label="Flow point" value={flow.signal.point} onChange={(point) => point !== null && set({ ...pipe, flow: { source: flow.source, signal: { ...flow.signal, point } } })} />
-            <ChoiceField
-              label="Flow is on at"
-              value={String(flow.signal.on ?? 1)}
-              onChange={(next) => set({ ...pipe, flow: { source: flow.source, signal: { point: flow.signal?.point ?? UNSET_POINT, on: next === "0" ? 0 : 1 } } })}
-              options={[
-                { value: "1", text: "1" },
-                { value: "0", text: "0" },
-              ]}
-            />
-          </>
-        )}
-      </fieldset>
+      <ClassicFlowFields layout={layout} pipe={pipe} place={{ list: "flow" }} roles={roles} onEdit={onEdit} />
+      {(["flowAll", "flowAny"] as const).map((list) => {
+        const flows = pipe[list] ?? [];
+        return (
+          <div key={list} className="space-y-2">
+            {flows.map((_, at) => (
+              <ClassicFlowFields key={at} layout={layout} pipe={pipe} place={{ list, at }} roles={roles} onEdit={onEdit} />
+            ))}
+            {adding?.list === list && adding.at === flows.length ? (
+              <ClassicFlowFields layout={layout} pipe={pipe} place={{ list, at: flows.length }} roles={roles} onEdit={onEdit} />
+            ) : (
+              <button type="button" disabled={flows.length >= MIMIC_CLASSIC_BOUNDS.maxFlowSources} onClick={() => setAdding({ list, at: flows.length })} className={BUTTON}>
+                {list === "flowAll" ? "Add a source it also needs" : "Add a source that can feed it"}
+              </button>
+            )}
+          </div>
+        );
+      })}
+      <p className="text-3xs text-ink-muted">A line moves when its own source and each one it also needs carry flow, and at least one that can feed it does.</p>
 
       <fieldset className="space-y-1">
         <legend className="text-xs font-semibold text-ink-muted">Corners</legend>

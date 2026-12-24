@@ -3,6 +3,7 @@ import type {
   MimicClassicBinding,
   MimicClassicDrawing,
   MimicClassicEquipment,
+  MimicClassicFlow,
   MimicClassicItem,
   MimicClassicLampCode,
   MimicClassicMedium,
@@ -10,6 +11,7 @@ import type {
   MimicClassicPlate,
   MimicClassicVessel,
 } from "@bms/shared";
+import { mimicClassicPipeFlows } from "@bms/shared/contracts";
 
 /**
  * `F4.427` / ADR 0145 — short builders for the sample template: one drawing per dashboard
@@ -45,11 +47,12 @@ export function view(
   },
 ): ClassicTemplateView {
   const { slug, label: name, cells, at = { x: 0, y: 0 }, items, pipes, sample } = of;
+  const flowsOf = pipes.flatMap(mimicClassicPipeFlows);
   const units = [
     ...items.flatMap((i) => ("source" in i && i.source !== undefined ? [i.source.unit] : [])),
-    ...pipes.flatMap((p) => (p.flow === undefined ? [] : [p.flow.source.unit])),
+    ...flowsOf.map((f) => f.source.unit),
   ];
-  const used = new Set([...items.flatMap((i) => (i.type === "equipment" ? [i.state] : [])), ...pipes.map((p) => p.flow?.state)]);
+  const used = new Set([...items.flatMap((i) => (i.type === "equipment" ? [i.state] : [])), ...flowsOf.map((f) => f.state)]);
   return {
     slug,
     label: name,
@@ -256,15 +259,27 @@ export const label = (key: string, text: string, x: number, y: number, anchor: "
   anchor,
 });
 
+const flowOf = (role: string, state: string): MimicClassicFlow => ({ source: { unit: unitOf(role) }, state });
+
 /** A pipe that flows while a role's asset is running or open, as its `state` binding says. */
-export const flows = (role: string, state: string): Pick<MimicClassicPipe, "flow"> => ({ flow: { source: { unit: unitOf(role) }, state } });
+export const flows = (role: string, state: string): Pick<MimicClassicPipe, "flow"> => ({ flow: flowOf(role, state) });
+
+/** A line that several drives share: it flows while at least one runs and every one of `valves` is open. */
+export function fedBy(drives: readonly string[], state: string, valves: readonly string[] = []): Pick<MimicClassicPipe, "flow" | "flowAll" | "flowAny"> {
+  const [first, ...more] = valves.map((role) => flowOf(role, "valve"));
+  return {
+    ...(first === undefined ? {} : { flow: first }),
+    ...(more.length === 0 ? {} : { flowAll: more }),
+    flowAny: drives.map((role) => flowOf(role, state)),
+  };
+}
 
 /** A pipe through `points`, given as a flat `x, y, x, y …` list. */
 export function pipe(
   key: string,
   medium: MimicClassicMedium,
   points: readonly number[],
-  rest: Partial<Pick<MimicClassicPipe, "arrow" | "dashed" | "width" | "flow">> = {},
+  rest: Partial<Pick<MimicClassicPipe, "arrow" | "dashed" | "width" | "flow" | "flowAll" | "flowAny">> = {},
 ): MimicClassicPipe {
   const pairs = Array.from({ length: points.length / 2 }, (_, i) => ({ x: points[i * 2] ?? 0, y: points[i * 2 + 1] ?? 0 }));
   return { key, medium, points: pairs, ...rest };

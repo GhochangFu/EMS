@@ -2,6 +2,7 @@ import {
   arrow,
   CLOSED,
   equipment,
+  fedBy,
   flows,
   IDLE_MOTOR,
   IDLE_PUMP,
@@ -28,6 +29,8 @@ const SUPERNATANT = [
   { tag: "P-3", role: "stp-pump-3", x: 170 },
   { tag: "P-4", role: "stp-pump-4", x: 208 },
 ] as const;
+
+const DOSING = ["stp-pump-7", "stp-pump-8"] as const;
 
 /** Tab 4 — sludge thickening, polymer dosing and dewatering. */
 export const SLUDGE = view({
@@ -74,21 +77,24 @@ export const SLUDGE = view({
   pipes: [
     pipe("overflow", "decant", [190, 121, 172, 121, 172, 360, 236, 360, 236, 456], { arrow: true, ...flows("stp-gate-5", "valve") }),
     ...SUPERNATANT.map((p) => pipe(`riser_${p.x}`, "process", [p.x, 469, p.x, 400], { width: 4, ...flows(p.role, "pump_blue") })),
-    pipe("chamber_header", "process", [208, 400, 76, 400, 76, 214], flows("stp-gate-4", "valve")),
+    pipe("chamber_header", "process", [208, 400, 76, 400, 76, 214], fedBy(SUPERNATANT.map((p) => p.role), "pump_blue", ["stp-gate-4"])),
     pipe("thickened", "sludge", [280, 215, 280, 480, 390, 480], flows("stp-gate-1", "valve")),
-    pipe("sump_out", "sludge", [520, 494, 540, 494, 540, 383, 586, 383]),
-    pipe("sump_out_b", "sludge", [540, 439, 586, 439]),
-    pipe("feed_1", "sludge", [656, 383, 684, 383, 684, 85, 830, 85], flows("stp-pump-5", "pump")),
-    pipe("feed_2", "sludge", [656, 439, 708, 439, 708, 195, 830, 195], flows("stp-pump-6", "pump")),
+    pipe("sump_out", "sludge", [520, 494, 540, 494, 540, 439], fedBy(["stp-pump-5", "stp-pump-6"], "pump")),
+    pipe("sump_out_a", "sludge", [540, 439, 540, 383, 586, 383], flows("stp-pump-5", "pump")),
+    pipe("sump_out_b", "sludge", [540, 439, 586, 439], flows("stp-pump-6", "pump")),
+    pipe("feed_1", "sludge", [656, 383, 684, 383, 684, 85, 830, 85], fedBy(["stp-pump-5"], "pump", ["stp-gate-2"])),
+    pipe("feed_2", "sludge", [656, 439, 708, 439, 708, 195, 830, 195], fedBy(["stp-pump-6"], "pump", ["stp-gate-3"])),
     pipe("cake_1", "black", [930, 89, 1000, 89, 1000, 110], { width: 4, arrow: true, ...flows("stp-drive-4", "motor") }),
     pipe("cake_2", "black", [930, 199, 1000, 199, 1000, 220], { width: 4, arrow: true, ...flows("stp-drive-5", "motor") }),
     pipe("cake_out", "black", [1025, 124, 1040, 124, 1040, 296], { width: 2 }),
     pipe("cake_out_b", "black", [1025, 234, 1040, 234], { width: 2 }),
-    pipe("dose_suction", "decant", [760, 536, 776, 536, 776, 441, 794, 441], { width: 3 }),
-    pipe("dose_suction_b", "decant", [776, 511, 794, 511], { width: 3 }),
-    pipe("dose_7", "decant", [821, 432, 863, 432, 863, 290, 738, 290, 738, 195], { width: 3, ...flows("stp-pump-7", "pump") }),
+    pipe("dose_suction", "decant", [760, 536, 776, 536, 776, 511], { width: 3, ...fedBy(DOSING, "pump") }),
+    pipe("dose_suction_a", "decant", [776, 511, 776, 441, 794, 441], { width: 3, ...flows("stp-pump-7", "pump") }),
+    pipe("dose_suction_b", "decant", [776, 511, 794, 511], { width: 3, ...flows("stp-pump-8", "pump") }),
+    pipe("dose_main", "decant", [863, 432, 863, 290, 738, 290, 738, 195], { width: 3, ...fedBy(DOSING, "pump") }),
+    pipe("dose_7", "decant", [821, 432, 863, 432], { width: 3, ...flows("stp-pump-7", "pump") }),
     pipe("dose_8", "decant", [821, 502, 863, 502, 863, 432], { width: 3, ...flows("stp-pump-8", "pump") }),
-    pipe("dose_up", "decant", [738, 195, 738, 85], { width: 3 }),
+    pipe("dose_up", "decant", [738, 195, 738, 85], { width: 3, ...fedBy(DOSING, "pump") }),
     pipe("polymer_drain", "black", [690, 562, 690, 600], { width: 2, arrow: true }),
     pipe("centrifuge_drain", "black", [916, 224, 916, 264], { width: 2, arrow: true }),
     pipe("supply", "decant", [540, 594, 590, 594, 590, 520, 620, 520]),

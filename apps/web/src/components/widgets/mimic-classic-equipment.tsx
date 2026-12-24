@@ -10,11 +10,12 @@ import {
   classicLabelPlace,
   classicMainPaint,
 } from "../../lib/mimic-classic";
-import { CLASSIC_MOTOR_LETTER, CLASSIC_STATE_LETTER, classicStateText, type ClassicState } from "../../lib/mimic-classic-state";
+import { CLASSIC_MOTOR_LETTER, CLASSIC_STATE_LETTER, classicAcknowledgedText, classicAlarmBlinks, classicStateText, isClassicTripped, type ClassicAcknowledgement, type ClassicState } from "../../lib/mimic-classic-state";
 import { ClassicModeMark } from "./mimic-classic-mode-mark";
+import { ClassicRotor } from "./mimic-classic-rotor";
 
-/** What an artwork paints with: `body` carries the main state, `motor` the motor circle. */
-type ArtPaint = { readonly body: string; readonly motor: string };
+/** What an artwork paints with: `body` carries the main state, `motor` the motor circle; `run` moves its parts. */
+type ArtPaint = { readonly body: string; readonly motor: string; readonly run: boolean };
 type Spot = { readonly x: number; readonly y: number; readonly size: number };
 type Art = {
   readonly w: number;
@@ -25,6 +26,8 @@ type Art = {
   readonly draw: (paint: ArtPaint) => ReactNode;
 };
 
+/** Both blades as one shape, so they turn about the shaft between them. */
+const AGITATOR_BLADES = "M0 57 a8 3 0 1 0 16 0 a8 3 0 1 0 -16 0 Z M16 57 a8 3 0 1 0 16 0 a8 3 0 1 0 -16 0 Z";
 const PLAIN = "fill-well-deep";
 const METAL = "fill-line-strong";
 const INK = "fill-ink";
@@ -32,6 +35,22 @@ const INK = "fill-ink";
 const bowtie = (cy: number, cls: string): ReactNode => (
   <path d={`M4 ${cy - 8} L20 ${cy} L36 ${cy - 8} V${cy + 8} L20 ${cy} L4 ${cy + 8} Z`} className={cls} />
 );
+
+/** Four blade tips inside a round housing, clear of the letter in its middle. */
+const blades = (run: boolean, cx: number, cy: number, inner: number, outer: number): ReactNode =>
+  run ? (
+    <ClassicRotor by="spin">
+      <path d={`M${cx - outer} ${cy} H${cx - inner} M${cx + inner} ${cy} H${cx + outer} M${cx} ${cy - outer} V${cy - inner} M${cx} ${cy + inner} V${cy + outer}`} strokeWidth={2.2} />
+    </ClassicRotor>
+  ) : null;
+
+/** Lines that run down a drum or a shaft end seen from its side, as it turns. */
+const drum = (run: boolean, [x, y, w, h]: readonly [number, number, number, number], gap: number): ReactNode =>
+  run ? (
+    <ClassicRotor by="slide" dy={gap} window={[x, y, w, h]}>
+      <path d={Array.from({ length: Math.ceil(h / gap) + 1 }, (_, i) => `M${x} ${y + (i - 0.5) * gap} h${w}`).join(" ")} strokeWidth={1.4} />
+    </ClassicRotor>
+  ) : null;
 
 /** Guide posts and the plate of a sluice gate; the plate carries the position. */
 const gate = (cls: string): ReactNode => (
@@ -51,13 +70,14 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 48,
     h: 40,
     letter: { x: 18, y: 21, size: 13 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <path d="M8 38 L12 30 H24 L28 38 Z" className={METAL} />
         <rect x={30} y={15} width={16} height={12} rx={2} className={body} />
         <path d="M35 15 V27 M39 15 V27 M43 15 V27" />
         <path d="M18 7 H36 V13 H18 Z" className={body} />
         <circle cx={18} cy={21} r={14} className={body} />
+        {blades(run, 18, 21, 9, 13.5)}
       </>
     ),
   },
@@ -65,12 +85,17 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 24,
     h: 48,
     letter: { x: 12, y: 21, size: 11 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <rect x={9} y={0} width={6} height={9} className={METAL} />
         <rect x={4} y={8} width={16} height={25} rx={3} className={body} />
         <path d="M4 33 H20 L23 42 H1 Z" className={body} />
         <path d="M4 42 V48 M20 42 V48 M12 42 V48" />
+        {run ? (
+          <ClassicRotor by="turn">
+            <path d="M4 38 H20 M6 35.5 V40.5 M18 35.5 V40.5" strokeWidth={2} />
+          </ClassicRotor>
+        ) : null}
       </>
     ),
   },
@@ -78,12 +103,19 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 72,
     h: 34,
     letter: { x: 60, y: 19, size: 11 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <path d="M4 4 H20 L16 13 H8 Z" className={METAL} />
         <rect x={2} y={13} width={44} height={12} className={body} />
-        <path d="M5 25 L13 13 M13 25 L21 13 M21 25 L29 13 M29 25 L37 13 M37 25 L45 13" />
+        {run ? (
+          <ClassicRotor by="slide" dx={8} window={[2, 13, 44, 12]}>
+            <path d="M-3 25 L5 13 M5 25 L13 13 M13 25 L21 13 M21 25 L29 13 M29 25 L37 13 M37 25 L45 13" />
+          </ClassicRotor>
+        ) : (
+          <path d="M5 25 L13 13 M13 25 L21 13 M21 25 L29 13 M29 25 L37 13 M37 25 L45 13" />
+        )}
         <circle cx={60} cy={19} r={11} className={body} />
+        {blades(run, 60, 19, 7.5, 10.5)}
         <path d="M46 19 H49 M6 25 V32 M42 25 V32 M54 29 V32 H66 V29 M2 32 H70" />
       </>
     ),
@@ -92,10 +124,12 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 92,
     h: 46,
     letter: { x: 34, y: 21, size: 14 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <path d="M4 14 L18 7 H52 V35 H18 L4 28 Z" className={body} />
         <path d="M18 7 V35 M44 7 V35" />
+        {drum(run, [18, 7, 6, 28], 7)}
+        {drum(run, [44, 7, 8, 28], 7)}
         <rect x={52} y={17} width={8} height={8} className={METAL} />
         <rect x={60} y={11} width={28} height={20} rx={3} className={body} />
         <path d="M66 11 V31 M72 11 V31 M78 11 V31" />
@@ -107,12 +141,17 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 32,
     h: 64,
     letter: { x: 16, y: 10, size: 12 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <rect x={11} y={18} width={10} height={6} className={METAL} />
         <path d="M16 24 V56" strokeWidth={2.4} />
-        <ellipse cx={8} cy={57} rx={8} ry={3} className={body} />
-        <ellipse cx={24} cy={57} rx={8} ry={3} className={body} />
+        {run ? (
+          <ClassicRotor by="turn">
+            <path d={AGITATOR_BLADES} className={body} />
+          </ClassicRotor>
+        ) : (
+          <path d={AGITATOR_BLADES} className={body} />
+        )}
         <circle cx={16} cy={10} r={9.5} className={body} />
       </>
     ),
@@ -121,11 +160,12 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 48,
     h: 28,
     letter: { x: 25, y: 13, size: 12 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <path d="M0 13 H8" strokeWidth={3} />
         <rect x={8} y={3} width={34} height={20} rx={3} className={body} />
         <rect x={42} y={6} width={5} height={14} className={METAL} />
+        {drum(run, [42, 6, 5, 14], 4)}
         <path d="M12 6 H38 M12 20 H38 M12 23 V27 H18 V23 M32 23 V27 H38 V23" />
       </>
     ),
@@ -134,11 +174,12 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 56,
     h: 44,
     letter: { x: 20, y: 22, size: 13 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <path d="M10 42 L14 32 H46 L50 42 Z" className={METAL} />
         <rect x={0} y={17} width={10} height={10} className={body} />
         <circle cx={20} cy={22} r={15} className={body} />
+        {blades(run, 20, 22, 9.5, 14.5)}
         <path d="M34 22 H37" strokeWidth={3} />
         <circle cx={46} cy={22} r={9.5} className={body} />
         <path d="M41 17 H51 M39 22 H53 M41 27 H51" />
@@ -223,10 +264,15 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 120,
     h: 28,
     letter: { x: 60, y: 9.5, size: 12 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <path d="M22 18 L16 28 M22 18 L28 28 M98 18 L92 28 M98 18 L104 28" />
         <rect x={1} y={1} width={118} height={17} rx={8.5} className={body} />
+        {run ? (
+          <ClassicRotor by="belt">
+            <rect x={1} y={1} width={118} height={17} rx={8.5} strokeWidth={3.4} strokeDasharray="4 8" />
+          </ClassicRotor>
+        ) : null}
         <circle cx={9.5} cy={9.5} r={5} className={METAL} />
         <circle cx={110.5} cy={9.5} r={5} className={METAL} />
       </>
@@ -236,11 +282,18 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 48,
     h: 84,
     letter: { x: 34, y: 11, size: 12 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <path d="M6 82 L24 18 L34 21 L16 84 Z" className={METAL} />
-        <path d="M9 72 L19 75 M12 62 L22 65 M15 52 L25 55 M18 42 L28 45 M20 33 L30 36" />
+        {run ? (
+          <ClassicRotor by="slide" dx={3} dy={-10}>
+            <path d="M9 72 L19 75 M12 62 L22 65 M15 52 L25 55 M18 42 L28 45" />
+          </ClassicRotor>
+        ) : (
+          <path d="M9 72 L19 75 M12 62 L22 65 M15 52 L25 55 M18 42 L28 45 M20 33 L30 36" />
+        )}
         <circle cx={34} cy={11} r={10} className={body} />
+        {blades(run, 34, 11, 7, 9.5)}
       </>
     ),
   },
@@ -248,12 +301,19 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 76,
     h: 42,
     letter: { x: 64, y: 12, size: 12 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <path d="M2 20 H26 L20 34 H8 Z" className={METAL} />
         <path d="M10 34 L56 8 L61 17 L16 41 Z" className={body} />
-        <path d="M21 28 L24 37 M31 22 L34 31 M41 16 L44 26 M50 11 L54 20" />
+        {run ? (
+          <ClassicRotor by="slide" dx={10} dy={-6}>
+            <path d="M21 28 L24 37 M31 22 L34 31 M41 16 L44 25" />
+          </ClassicRotor>
+        ) : (
+          <path d="M21 28 L24 37 M31 22 L34 31 M41 16 L44 26 M50 11 L54 20" />
+        )}
         <circle cx={64} cy={12} r={10.5} className={body} />
+        {blades(run, 64, 12, 7.5, 10)}
       </>
     ),
   },
@@ -261,13 +321,14 @@ const ART: Readonly<Record<MimicClassicArt, Art>> = {
     w: 64,
     h: 56,
     letter: { x: 52, y: 11, size: 12 },
-    draw: ({ body }) => (
+    draw: ({ body, run }) => (
       <>
         <path d="M50 20 L20 40" strokeWidth={3} />
         <path d="M2 36 H30 V48 H2 Z" className={body} />
         <path d="M2 40 H30 M8 36 V48 M16 36 V48 M24 36 V48" />
         <rect x={48} y={20} width={8} height={36} className={METAL} />
         <circle cx={52} cy={11} r={10} className={body} />
+        {blades(run, 52, 11, 7, 9.5)}
       </>
     ),
   },
@@ -350,6 +411,10 @@ type ClassicEquipmentProps = {
   readonly palette: MimicClassicPalette;
   /** The code of the asset the item reads, said in its title so a wrong mapping can be seen. */
   readonly assetCode?: string | null;
+  /** How far the asset's open alarms are acknowledged; `null` when that is not known. */
+  readonly acknowledged?: ClassicAcknowledgement | null;
+  /** The widget's motion setting; reduced motion still wins (`index.css`). */
+  readonly motion?: boolean;
 };
 
 /**
@@ -359,8 +424,11 @@ type ClassicEquipmentProps = {
  *
  * The letters are drawn outside the turned and mirrored group, so they always read upright. A
  * `no-data` item is grey with a dashed edge and a "?".
+ *
+ * Amendment 1: with `motion` a running drive's parts move, a tripped unit's artwork blinks, and so does
+ * the alarm mark until its alarms are acknowledged. The letters and the title never depend on it.
  */
-export function ClassicEquipment({ item, state, topAlarm, palette, assetCode = null }: ClassicEquipmentProps) {
+export function ClassicEquipment({ item, state, topAlarm, palette, assetCode = null, acknowledged = null, motion = false }: ClassicEquipmentProps) {
   const art = ART[item.art];
   const s = Math.min(item.w / art.w, item.h / art.h);
   const cx = item.x + item.w / 2;
@@ -380,7 +448,7 @@ export function ClassicEquipment({ item, state, topAlarm, palette, assetCode = n
   const words = [
     ...(assetCode === null ? [] : [`asset ${assetCode}`]),
     ...(state === null ? [] : [classicStateText(state)]),
-    ...(topAlarm === null ? [] : [`${topAlarm.label}: ${topAlarm.message}`]),
+    ...(topAlarm === null ? [] : [`${topAlarm.label}: ${topAlarm.message}${classicAcknowledgedText(acknowledged)}`]),
   ];
 
   /** An artwork point on the drawing, through the same mirror, scale and turn as the artwork. */
@@ -439,7 +507,7 @@ export function ClassicEquipment({ item, state, topAlarm, palette, assetCode = n
   }
   if (alarmTone !== null) {
     markers.push(
-      <g key="alarm" data-testid="classic-alarm" transform={markAt()}>
+      <g key="alarm" data-testid="classic-alarm" transform={markAt()} className={motion && classicAlarmBlinks(acknowledged) ? "classic-blink" : undefined}>
         <path d="M5.5 0 L11 11 H0 Z" className={CLASSIC_ALARM[alarmTone].paint.fill} />
         <text x={5.5} y={9.8} textAnchor="middle" fontSize={8.5} fontWeight={700} className={CLASSIC_ALARM[alarmTone].paint.ink}>
           !
@@ -458,9 +526,9 @@ export function ClassicEquipment({ item, state, topAlarm, palette, assetCode = n
         strokeWidth={1.1 / s}
         strokeLinejoin="round"
         strokeDasharray={state?.main === "no-data" || state?.main === "not-configured" ? `${3 / s} ${2 / s}` : undefined}
-        className="stroke-ink"
+        className={motion && isClassicTripped(state) ? "stroke-ink classic-blink" : "stroke-ink"}
       >
-        {art.draw({ body: body.fill, motor: motor.fill })}
+        {art.draw({ body: body.fill, motor: motor.fill, run: motion && state?.main === "running" })}
       </g>
       {state === null ? null : letter(art.letter, CLASSIC_STATE_LETTER[state.main], body.ink, "classic-letter")}
       {state === null || state.motor === null

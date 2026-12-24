@@ -28,9 +28,9 @@ type Unit = { readonly title: string; readonly role: string; readonly rows: read
 const DG_2: Unit = { title: "DG-2 STANDBY", role: "stp-dg-2", rows: [lamp("RUNNING", "dg_status", "status"), lamp("TRIPPED", "dg_trip")] };
 
 const LOADS: readonly Unit[] = [
-  ...[1, 2, 3].map((n) => ({
-    title: `UPS-${n}`,
-    role: `stp-ups-${n}`,
+  ...["MAIN UPS", "UPS 1", "UPS 2"].map((title, i) => ({
+    title,
+    role: `stp-ups-${i + 1}`,
     rows: [
       lamp("RUNNING", "ups_status", "status"),
       lamp("TRIPPED", "ups_trip"),

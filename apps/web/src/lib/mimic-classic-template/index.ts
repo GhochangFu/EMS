@@ -1,3 +1,5 @@
+import { mimicClassicPipeFlows } from "@bms/shared/contracts";
+
 import { ANALOG } from "./analog";
 import type { ClassicTemplateView } from "./build";
 import { CHLORINATION } from "./chlorination";
@@ -25,6 +27,6 @@ export function classicRoleItems(view: ClassicTemplateView): ReadonlyMap<string,
     const what = { equipment: "symbol", vessel: "tank", plate: "plate", breaker: "breaker" }[item.type];
     add(item.source?.unit, `${what}${said === undefined ? "" : ` ${said}`}`);
   }
-  for (const pipe of view.drawing.pipes) add(pipe.flow?.source.unit, "pipe flow");
+  for (const pipe of view.drawing.pipes) mimicClassicPipeFlows(pipe).forEach((f) => add(f.source.unit, "pipe flow"));
   return items;
 }

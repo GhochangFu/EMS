@@ -1,8 +1,10 @@
+import type { CSSProperties } from "react";
+
 import type { MimicClassicVessel, MimicNodeAlarmDto } from "@bms/shared";
 
 import { mimicAlarmTone } from "../../lib/mimic";
 import { CLASSIC_ALARM, CLASSIC_FLUID, CLASSIC_LABEL_SIZE, classicLabelPlace } from "../../lib/mimic-classic";
-import type { ClassicSample } from "../../lib/mimic-classic-state";
+import { CLASSIC_FLOW_TEXT, classicAcknowledgedText, classicAlarmBlinks, type ClassicAcknowledgement, type ClassicFlowState, type ClassicSample } from "../../lib/mimic-classic-state";
 
 type ClassicVesselProps = {
   readonly item: MimicClassicVessel;
@@ -12,7 +14,17 @@ type ClassicVesselProps = {
   /** The scene's hatch pattern, and a prefix that keeps clip ids unique on a page. */
   readonly hatchId: string;
   readonly uid: string;
+  /** The flow of the pipe that brings its air; `null` when the tank names none. */
+  readonly air?: ClassicFlowState | null;
+  readonly acknowledged?: ClassicAcknowledgement | null;
+  readonly motion?: boolean;
 };
+
+/** The bubbles rise in this many groups, one after another; one path each, so a wide basin stays cheap. */
+const BUBBLE_GROUPS = 3;
+const BUBBLE_SECONDS = 2.7;
+/** How far above the floor the highest bubble starts. */
+const BUBBLE_START = 26;
 
 /** The fluid's share of the height: the fixed `fill`, or the live level; `null` when unknown. */
 function fluidShare(item: MimicClassicVessel, sample: ClassicSample | null | undefined): number | null {
@@ -30,8 +42,9 @@ function fluidShare(item: MimicClassicVessel, sample: ClassicSample | null | und
  * `F4.427` / ADR 0145 — an open tank, a hopper-bottom thickener or a covered channel:
  * dark walls, a grey freeboard, and the fluid at its fixed or live level. An unknown live level
  * draws no fluid and says "?", so an empty tank and a silent transmitter never look alike.
+ * With `motion`, bubbles rise from the diffusers while the air line flows (Amendment 1).
  */
-export function ClassicVessel({ item, sample, topAlarm, hatchId, uid }: ClassicVesselProps) {
+export function ClassicVessel({ item, sample, topAlarm, hatchId, uid, air = null, acknowledged = null, motion = false }: ClassicVesselProps) {
   const { x, y, w, h } = item;
   const share = fluidShare(item, sample);
   const wall = Math.min(5, Math.max(2.5, Math.min(w, h) / 14));
@@ -49,10 +62,15 @@ export function ClassicVessel({ item, sample, topAlarm, hatchId, uid }: ClassicV
   const discs = item.diffusers === true ? Array.from({ length: Math.max(1, Math.floor((w - 40) / 22)) }, (_, i) => x + 30 + i * 22) : [];
   // One path for every disc, so a wide vessel stays one element.
   const discPath = discs.map((dx) => `M${dx - 5} ${y + h - 9} Q${dx} ${y + h - 16} ${dx + 5} ${y + h - 9} Z`).join(" ");
+  // With the level unknown the bubbles still say "air is on", over a usual depth.
+  const rise = h * (share ?? 0.6) - BUBBLE_START;
+  // Bubbles stay in the fluid: none in a tank too shallow to cover them.
+  const bubbles = motion && air === "flowing" && rise >= 6 ? discs : [];
+  const airWords = air === null ? "" : `. ${air === "unknown" ? "air flow unknown" : `air ${CLASSIC_FLOW_TEXT[air]}`}`;
 
   return (
     <g data-testid="classic-vessel" data-item-key={item.key} data-level={share === null ? "unknown" : share.toFixed(2)}>
-      <title>{`${name}${said}${topAlarm === null ? "" : `. ${topAlarm.label}: ${topAlarm.message}`}`}</title>
+      <title>{`${name}${said}${airWords}${topAlarm === null ? "" : `. ${topAlarm.label}: ${topAlarm.message}${classicAcknowledgedText(acknowledged)}`}`}</title>
       {item.hatched === true ? (
         <path
           d={`M${x - 7} ${y} V${y + h + 7} H${x + w + 7} V${y} H${x + w} V${y + h} H${x} V${y} Z`}
@@ -88,6 +106,18 @@ export function ClassicVessel({ item, sample, topAlarm, hatchId, uid }: ClassicV
           <path d={discPath} className="fill-surface stroke-ink" strokeWidth={0.8} />
         </g>
       )}
+      {bubbles.length === 0 ? null : (
+        <g data-testid="classic-bubbles" className="motion-reduce:hidden" strokeWidth={0.8} style={{ "--classic-dy": `${-rise}px` } as CSSProperties}>
+          {Array.from({ length: BUBBLE_GROUPS }, (_, group) => (
+            <path
+              key={group}
+              d={bubbles.flatMap((dx, i) => (i % BUBBLE_GROUPS === group ? [`M${dx - 4} ${y + h - 18} a2.4 2.4 0 1 0 4.8 0 a2.4 2.4 0 1 0 -4.8 0`, `M${dx + 3} ${y + h - 24} a1.6 1.6 0 1 0 3.2 0 a1.6 1.6 0 1 0 -3.2 0`] : [])).join(" ")}
+              style={{ animationDelay: `${(-group * BUBBLE_SECONDS) / BUBBLE_GROUPS}s` }}
+              className="classic-bubble fill-surface stroke-ink"
+            />
+          ))}
+        </g>
+      )}
       <path d={outline} fill="none" strokeWidth={wall} strokeLinejoin="miter" className="stroke-ink" />
       {item.shape === "channel" ? (
         <>
@@ -104,7 +134,7 @@ export function ClassicVessel({ item, sample, topAlarm, hatchId, uid }: ClassicV
           height={h + 10}
           fill="none"
           strokeWidth={2.5}
-          className={CLASSIC_ALARM[mimicAlarmTone(topAlarm.tone)].stroke}
+          className={`${CLASSIC_ALARM[mimicAlarmTone(topAlarm.tone)].stroke}${motion && classicAlarmBlinks(acknowledged) ? " classic-blink" : ""}`}
         />
       )}
       {share === null ? (

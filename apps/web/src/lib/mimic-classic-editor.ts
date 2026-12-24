@@ -1,8 +1,9 @@
-import { MIMIC_CLASSIC_BOUNDS, MIMIC_LAYOUT_BOUNDS, mimicClassicDrawingSchema, mimicClassicPointKeys } from "@bms/shared/contracts";
+import { MIMIC_CLASSIC_BOUNDS, MIMIC_LAYOUT_BOUNDS, mimicClassicDrawingSchema, mimicClassicPipeFlows, mimicClassicPointKeys } from "@bms/shared/contracts";
 import type {
   MimicClassicArt,
   MimicClassicBinding,
   MimicClassicDrawing,
+  MimicClassicFlow,
   MimicClassicItem,
   MimicClassicPipe,
   MimicClassicSource,
@@ -148,8 +149,31 @@ function withUnits(drawing: MimicClassicDrawing, moved: ReadonlyMap<string, stri
   return {
     ...drawing,
     items: drawing.items.map((i) => (canRead(i) && i.source !== undefined ? { ...i, source: at(i.source) } : i)),
-    pipes: drawing.pipes.map((p) => (p.flow === undefined ? p : { ...p, flow: { ...p.flow, source: at(p.flow.source) } })),
+    pipes: drawing.pipes.map((p) => mapFlows(p, (f) => ({ ...f, source: at(f.source) }))),
   };
+}
+
+/** A pipe with each of its flow sources changed. */
+function mapFlows(pipe: MimicClassicPipe, change: (flow: MimicClassicFlow) => MimicClassicFlow): MimicClassicPipe {
+  return {
+    ...pipe,
+    ...(pipe.flow === undefined ? {} : { flow: change(pipe.flow) }),
+    ...(pipe.flowAll === undefined ? {} : { flowAll: pipe.flowAll.map(change) }),
+    ...(pipe.flowAny === undefined ? {} : { flowAny: pipe.flowAny.map(change) }),
+  };
+}
+
+/** Which of a pipe's flow sources: its own, or a place in one of its two lists. */
+export type PipeFlowPlace = { readonly list: "flow" } | { readonly list: "flowAll" | "flowAny"; readonly at: number };
+
+/** Sets one flow source of a pipe; `undefined` removes it, and a place past the end adds one. */
+export function setPipeFlow(layout: EditorLayout, key: string, place: PipeFlowPlace, next: MimicClassicFlow | undefined): EditorLayout {
+  const pipe = layout.classic?.pipes.find((p) => p.key === key);
+  if (pipe === undefined) return layout;
+  if (place.list === "flow") return replaceClassicPipe(layout, { ...pipe, flow: next });
+  const list = [...(pipe[place.list] ?? [])];
+  list.splice(place.at, 1, ...(next === undefined ? [] : [next]));
+  return replaceClassicPipe(layout, { ...pipe, [place.list]: list.length === 0 ? undefined : list });
 }
 
 /** The next free key for a prefix over the drawing's items and pipes. */
@@ -295,7 +319,7 @@ export function unreadUnits(layout: EditorLayout): readonly string[] {
   if (layout.classic === undefined) return [];
   const read = new Set<string>([
     ...layout.classic.items.flatMap((i) => ("source" in i && i.source !== undefined ? [i.source.unit] : [])),
-    ...layout.classic.pipes.flatMap((p) => (p.flow === undefined ? [] : [p.flow.source.unit])),
+    ...layout.classic.pipes.flatMap(mimicClassicPipeFlows).map((f) => f.source.unit),
     ...layout.pipes.flatMap((p) => [p.fromKey, p.toKey]),
   ]);
   return layout.nodes.filter((n) => n.kind === "unit" && !read.has(n.key)).map((n) => n.key);
@@ -310,7 +334,13 @@ export function removeUnreadUnits(layout: EditorLayout): EditorLayout {
 /** Deletes the selected item or pipe. Its unit stays: another item, or a card, may read it. */
 export function deleteClassic(layout: EditorLayout, { kind, key }: ClassicSelection): EditorLayout {
   return withDrawing(layout, (d) =>
-    kind === "item" ? { ...d, items: d.items.filter((i) => i.key !== key) } : { ...d, pipes: d.pipes.filter((p) => p.key !== key) },
+    kind === "item"
+      ? { ...d, items: d.items.filter((i) => i.key !== key) }
+      : {
+          ...d,
+          items: d.items.map((i) => (i.type === "vessel" && i.airPipe === key ? { ...i, airPipe: undefined } : i)),
+          pipes: d.pipes.filter((p) => p.key !== key),
+        },
   );
 }
 
@@ -408,7 +438,7 @@ export function replaceBinding(layout: EditorLayout, name: string, next: MimicCl
       ...d,
       bindings: d.bindings.map((b) => (b.name === name ? next : b)),
       items: d.items.map((i) => (i.type === "equipment" && i.state === name ? { ...i, state: next.name } : i)),
-      pipes: d.pipes.map((p) => (p.flow?.state === name ? { ...p, flow: { ...p.flow, state: next.name } } : p)),
+      pipes: d.pipes.map((p) => mapFlows(p, (f) => (f.state === name ? { ...f, state: next.name } : f))),
     })),
   );
 }
@@ -430,7 +460,7 @@ export function removeBinding(layout: EditorLayout, name: string): EditorLayout 
     ...d,
     bindings: d.bindings.filter((b) => b.name !== name),
     items: d.items.map((i) => (i.type === "equipment" && i.state === name ? { ...i, state: undefined } : i)),
-    pipes: d.pipes.map((p) => (p.flow?.state === name ? { ...p, flow: undefined } : p)),
+    pipes: d.pipes.map((p) => (mimicClassicPipeFlows(p).some((f) => f.state === name) ? { ...p, flow: undefined, flowAll: undefined, flowAny: undefined } : p)),
   }));
 }
 

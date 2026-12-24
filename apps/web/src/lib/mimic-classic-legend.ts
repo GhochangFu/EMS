@@ -1,5 +1,7 @@
 import type { MimicClassicDrawing } from "@bms/shared";
 
+import { mimicClassicPipeFlows } from "@bms/shared/contracts";
+
 import { CLASSIC_ALARM, CLASSIC_IDLE_BLUE, CLASSIC_MAIN_PAINT, CLASSIC_MEDIUM, CLASSIC_MOTOR_PAINT, classicBreakerPaint, type ClassicPaint } from "./mimic-classic";
 import { CLASSIC_MOTOR_LETTER, CLASSIC_STATE_LETTER } from "./mimic-classic-state";
 
@@ -12,17 +14,19 @@ export type ClassicLegendMark =
   | { readonly kind: "local" | "manual" | "flow-unknown" };
 
 /** One entry: its mark and its words. */
-export type ClassicLegendEntry = { readonly text: string; readonly mark: ClassicLegendMark };
+/** `blink` is what a moving drawing adds to them; a viewer with reduced motion sees no blink, so the page hides it. */
+export type ClassicLegendEntry = { readonly text: string; readonly blink?: string; readonly mark: ClassicLegendMark };
 /** The entries of one kind of thing. */
-export type ClassicLegendGroup = { readonly title: string; readonly entries: readonly ClassicLegendEntry[] };
+export type ClassicLegendGroup = { readonly title: string; readonly blink?: string; readonly entries: readonly ClassicLegendEntry[] };
 
 /**
  * `F4.427` / ADR 0145 — a drawing's own legend: only what this drawing can show, in its
  * own palette and from the same paint and letter tables, so it cannot disagree with what it explains.
- * A state no rule reads (a plant with no "opening" point) is left out.
+ * A state no rule reads (a plant with no "opening" point) is left out. With `motion` it says what a blink means.
  */
-export function classicLegend(drawing: MimicClassicDrawing): readonly ClassicLegendGroup[] {
+export function classicLegend(drawing: MimicClassicDrawing, motion = false): readonly ClassicLegendGroup[] {
   const { palette } = drawing;
+  const blinks = (entry: ClassicLegendEntry): ClassicLegendEntry => (motion ? { ...entry, blink: "(blinks)" } : entry);
   const paint = CLASSIC_MAIN_PAINT[palette];
   const motor = CLASSIC_MOTOR_PAINT[palette];
   const used = new Set(drawing.items.flatMap((i) => (i.type === "equipment" && i.state !== undefined ? [i.state] : [])));
@@ -30,7 +34,7 @@ export function classicLegend(drawing: MimicClassicDrawing): readonly ClassicLeg
   const drives = rules.flatMap((b) => (b.kind === "drive" ? [b] : []));
   const valves = rules.flatMap((b) => (b.kind === "valve" ? [b] : []));
   const breakers = drawing.items.some((i) => i.type === "breaker");
-  const live = drawing.pipes.find((p) => p.flow !== undefined);
+  const live = drawing.pipes.find((p) => mimicClassicPipeFlows(p).length > 0);
   const line = CLASSIC_MEDIUM[live?.medium ?? "process"].stroke;
   const reads = drawing.items.some((i) => "source" in i && i.source !== undefined);
   const when = (shown: boolean, ...entries: ClassicLegendEntry[]): ClassicLegendEntry[] => (shown ? entries : []);
@@ -57,19 +61,19 @@ export function classicLegend(drawing: MimicClassicDrawing): readonly ClassicLeg
           drives.some((d) => d.idleLook === "blue"),
           { text: "Stopped (blue units)", mark: { kind: "round", paint: CLASSIC_IDLE_BLUE, letter: CLASSIC_STATE_LETTER.stopped } },
         ),
-        ...when(drives.some((d) => d.trip !== undefined), main("round", "tripped", "Tripped")),
+        ...when(drives.some((d) => d.trip !== undefined), blinks(main("round", "tripped", "Tripped"))),
       ],
     },
     {
       title: "Gates, valves",
       entries: [
         ...when(valves.length > 0, main("square", "open", "Open"), main("square", "closed", "Closed"), main("square", "undefined", "Position not known")),
-        ...when(valves.some((v) => v.trip !== undefined), motorEntry("tripped", "Motor tripped")),
+        ...when(valves.some((v) => v.trip !== undefined), blinks(motorEntry("tripped", "Motor tripped"))),
         ...when(valves.some((v) => v.opening !== undefined), motorEntry("opening", "Opening")),
         ...when(valves.some((v) => v.closing !== undefined), motorEntry("closing", "Closing")),
       ],
     },
-    { title: "Breakers", entries: when(breakers, breaker("on", "I", "ON"), breaker("off", "O", "OFF"), breaker("tripped", "T", "Tripped")) },
+    { title: "Breakers", entries: when(breakers, breaker("on", "I", "ON"), breaker("off", "O", "OFF"), blinks(breaker("tripped", "T", "Tripped"))) },
     {
       title: "Mode",
       entries: [
@@ -88,6 +92,7 @@ export function classicLegend(drawing: MimicClassicDrawing): readonly ClassicLeg
     },
     {
       title: "Alarm",
+      ...(motion ? { blink: "(blinks until acknowledged)" } : {}),
       entries: when(
         reads,
         { text: "Critical", mark: { kind: "alarm", paint: CLASSIC_ALARM.critical.paint } },

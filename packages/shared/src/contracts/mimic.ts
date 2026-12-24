@@ -63,6 +63,8 @@ export const mimicOpenAlarmSchema = z.object({
   raisedAt: z.string(),
   pointKey: z.string().nullable(),
   operator: automationRuleOperatorSchema.nullable(),
+  /** Whether somebody acknowledged it: its mark blinks until then (ADR 0145 Amendment 1). */
+  acknowledged: z.boolean(),
 });
 
 /**

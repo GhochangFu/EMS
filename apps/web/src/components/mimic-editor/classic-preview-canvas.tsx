@@ -70,7 +70,7 @@ export function ClassicPreviewCanvas({ entry, drawing, readings, stateMaps, sele
         })}
       </svg>
     </div>
-    <ClassicLegend drawing={drawing} />
+    <ClassicLegend drawing={drawing} motion />
     </>
   );
 }

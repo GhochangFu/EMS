@@ -10,7 +10,7 @@ export function ClassicDiagram(props: ComponentProps<typeof MimicClassicScene>) 
       <div className="min-h-0 flex-1">
         <MimicClassicScene {...props} />
       </div>
-      <ClassicLegend drawing={props.drawing} />
+      <ClassicLegend drawing={props.drawing} motion={props.motion ?? true} />
     </div>
   );
 }

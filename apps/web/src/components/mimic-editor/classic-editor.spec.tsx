@@ -391,3 +391,33 @@ export async function aRefusedRuleNameStaysOnItsRule(): Promise<void> {
   expect(screen.getByLabelText("Edit rule")).toHaveValue("inlet_gate");
   expect(state.layout.classic?.bindings.map((b) => b.name)).toEqual(["drive_1", "inlet_gate"]);
 }
+
+export async function aPipeTakesFurtherSources(): Promise<void> {
+  const { layout, pick } = withPipe(addBinding(blank(), "drive"));
+  show(layout, pick);
+  await userEvent.click(screen.getByRole("button", { name: "Add a source that can feed it" }));
+  const row = (name: string) => within(screen.getByRole("group", { name }));
+  await userEvent.selectOptions(row("Can be fed by 1").getByLabelText("Reads asset role"), "raw-pump");
+  expect(pipe().flowAny).toEqual([{ source: { unit: "raw_pump" }, state: "drive_1" }]);
+  expect(screen.getAllByRole("group", { name: "Can be fed by 1" })).toHaveLength(1);
+  expect(screen.queryByRole("group", { name: "Can be fed by 2" }), "the empty row closes once it is stored").toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Add a source it also needs" }));
+  await userEvent.selectOptions(row("It also needs 1").getByLabelText("Reads asset role"), "raw-level");
+  await userEvent.selectOptions(row("It also needs 1").getByLabelText("Flows while"), "breaker");
+  expect(pipe().flowAll).toEqual([{ source: { unit: "raw_level" }, breaker: true }]);
+  await userEvent.selectOptions(row("Can be fed by 1").getByLabelText("Reads asset role"), "");
+  expect(pipe().flowAny).toBeUndefined();
+}
+
+export async function aTankTakesItsAirLine(): Promise<void> {
+  const piped = withPipe();
+  const { layout, pick } = withItem({ type: "vessel", shape: "tank" }, piped.layout);
+  show(layout, pick);
+  expect(screen.queryByLabelText("Bubbles while this pipe flows"), "only a tank with diffusers bubbles").toBeNull();
+  await userEvent.click(screen.getByRole("checkbox", { name: "Air diffusers on the floor" }));
+  const key = piped.layout.classic?.pipes[0]?.key ?? "";
+  await choose("Bubbles while this pipe flows", key);
+  expect(item<MimicClassicVessel>()).toMatchObject({ diffusers: true, airPipe: key });
+  await userEvent.click(screen.getByRole("checkbox", { name: "Air diffusers on the floor" }));
+  expect(item<MimicClassicVessel>().airPipe).toBeUndefined();
+}

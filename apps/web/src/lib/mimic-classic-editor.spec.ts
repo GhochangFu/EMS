@@ -22,6 +22,7 @@ import {
   replaceClassicPipe,
   resizeClassicItem,
   setItemRole,
+  setPipeFlow,
   startBlankClassic,
   startFromTemplate,
   unreadUnits,
@@ -250,4 +251,31 @@ export function aSampleViewReadsItsOwnRoles(): void {
 /** A stored drawing the server cannot read is cleared by a save of the cards, never refused for good. */
 export function aSaveClearsAnUnreadableDrawing(): void {
   expect(toWriteBody(emptyEditorLayout(), "unreadable").classic).toBeNull();
+}
+
+/** ADR 0145 Amendment 1: a line's further sources count as read, move with their units, and follow their rule. */
+export function furtherFlowSourcesAreEditedLikeTheFirst(): void {
+  const inlet = CLASSIC_TEMPLATE.find((v) => v.slug === "inlet");
+  if (inlet === undefined) throw new Error("no inlet view");
+  const started = startFromTemplate(emptyEditorLayout(), inlet, new Set(Object.values(inlet.roles)));
+  const header = (layout: EditorLayout) => pipeOf(layout, "header_out");
+  expect(unreadUnits(started)).toEqual([]);
+  const renamed = replaceBinding(started, "pump", { kind: "drive", name: "my_pump", run: { point: "x" } });
+  expect(header(renamed).flowAny?.map((f) => f.state)).toEqual(["my_pump", "my_pump", "my_pump", "my_pump"]);
+  // Without its pumps' rule the line would move on the valve alone: it goes back to its plain colour.
+  expect(header(removeBinding(started, "pump"))).toEqual({ ...header(started), flow: undefined, flowAll: undefined, flowAny: undefined });
+  const one = setPipeFlow(started, "header_out", { list: "flowAny", at: 0 }, undefined);
+  expect(header(one).flowAny).toHaveLength(3);
+  const none = [0, 0, 0].reduce((l) => setPipeFlow(l, "header_out", { list: "flowAny", at: 0 }, undefined), one);
+  expect(header(none).flowAny).toBeUndefined();
+}
+
+/** A tank forgets an air line that is deleted, so the drawing still saves. */
+export function aDeletedAirLineLeavesTheTank(): void {
+  const sbr = CLASSIC_TEMPLATE.find((v) => v.slug === "sbr");
+  if (sbr === undefined) throw new Error("no SBR view");
+  const cut = deleteClassic(startFromTemplate(emptyEditorLayout(), sbr, new Set(Object.values(sbr.roles))), { kind: "pipe", key: "air_1" });
+  const air = drawing(cut).items.flatMap((i) => (i.type === "vessel" ? [i.airPipe] : []));
+  expect(air).toEqual([undefined, "air_2"]);
+  expect(mimicClassicDrawingSchema.safeParse(drawing(cut)).success).toBe(true);
 }

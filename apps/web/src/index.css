@@ -2275,3 +2275,88 @@ body {
     animation: login-rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) var(--login-rise-delay, 0s) both;
   }
 }
+
+/*
+ * F4.427 (ADR 0145 Amendment 1) - the classic drawing's motion: a running drive's rotor, blades, belt
+ * or flights, a basin's bubbles, and the blink of a trip or an alarm nobody has acknowledged. Opacity,
+ * transform and a dash only, never a colour. Plain CSS, not Tailwind animations (MG1 pins those to the
+ * mimic four), and only inside `prefers-reduced-motion: no-preference`: with reduced motion the
+ * drawing is still, and its letters, colours and words say the same
+ * (`tests/f4.427-classic-motion-gate.test.ts`).
+ */
+@keyframes classic-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes classic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes classic-turn {
+  50% {
+    transform: scaleX(0.15);
+  }
+}
+
+@keyframes classic-belt {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+@keyframes classic-slide {
+  to {
+    transform: translate(var(--classic-dx, 0), var(--classic-dy, 0));
+  }
+}
+
+@keyframes classic-bubble {
+  0% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(var(--classic-dy, 0));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .classic-blink {
+    animation: classic-blink 1s step-end infinite;
+  }
+
+  .classic-spin,
+  .classic-turn {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .classic-spin {
+    animation: classic-spin 2.4s linear infinite;
+  }
+
+  .classic-turn {
+    animation: classic-turn 1.2s ease-in-out infinite;
+  }
+
+  .classic-belt {
+    animation: classic-belt 1.2s linear infinite;
+  }
+
+  .classic-slide {
+    animation: classic-slide 1.2s linear infinite;
+  }
+
+  .classic-bubble {
+    animation: classic-bubble 2.7s linear infinite;
+  }
+}

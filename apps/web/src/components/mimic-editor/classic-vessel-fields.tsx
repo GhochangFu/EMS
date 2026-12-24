@@ -1,4 +1,4 @@
-import type { MimicClassicVessel } from "@bms/shared";
+import type { MimicClassicPipe, MimicClassicVessel } from "@bms/shared";
 import { mimicClassicFluidSchema } from "@bms/shared/contracts";
 
 import { UNSET_POINT } from "../../lib/mimic-classic-editor";
@@ -14,7 +14,7 @@ function fractions(text: string): number[] | null {
 }
 
 /** `F4.427` / ADR 0145 — a tank's shape, fluid, level and inner walls. */
-export function ClassicVesselFields({ vessel, onChange }: { vessel: MimicClassicVessel; onChange: (vessel: MimicClassicVessel) => void }) {
+export function ClassicVesselFields({ vessel, pipes, onChange }: { vessel: MimicClassicVessel; pipes: readonly MimicClassicPipe[]; onChange: (vessel: MimicClassicVessel) => void }) {
   const { level } = vessel;
   /** One end of the scale moved past the other takes it along, at the same span, so both fields show what is saved. */
   function setLevel(end: { readonly empty: number } | { readonly full: number }): void {
@@ -70,7 +70,15 @@ export function ClassicVesselFields({ vessel, onChange }: { vessel: MimicClassic
         />
       ))}
       <CheckField label="Hatched walls" checked={vessel.hatched === true} onChange={(on) => onChange({ ...vessel, hatched: on ? true : undefined })} />
-      <CheckField label="Air diffusers on the floor" checked={vessel.diffusers === true} onChange={(on) => onChange({ ...vessel, diffusers: on ? true : undefined })} />
+      <CheckField label="Air diffusers on the floor" checked={vessel.diffusers === true} onChange={(on) => onChange({ ...vessel, diffusers: on ? true : undefined, airPipe: on ? vessel.airPipe : undefined })} />
+      {vessel.diffusers !== true ? null : (
+        <ChoiceField
+          label="Bubbles while this pipe flows"
+          value={vessel.airPipe ?? ""}
+          onChange={(next) => onChange({ ...vessel, airPipe: next === "" ? undefined : next })}
+          options={[{ value: "", text: "No bubbles" }, ...pipes.map((p) => ({ value: p.key, text: p.key }))]}
+        />
+      )}
     </div>
   );
 }

@@ -110,14 +110,27 @@ export type ClassicReader = {
   readonly topAlarm: MimicNodeAlarmDto | null;
   /** Every open alarm with its rule's point, most severe first. */
   readonly openAlarms: readonly MimicOpenAlarm[];
+  /** How many more are open than the answer holds. */
+  readonly hiddenAlarms: number;
   /** `undefined`: the asset has no such point, or the item reads no asset ("no signal configured"). */
   readonly sample: ClassicRead;
   /** The asset's breaker state (ADR 0088); `null` when it has no state point. */
   readonly breaker: BreakerState | null;
 };
 
+/**
+ * The open alarms one plate stands for: those on a point it shows, then those on a point no plate of
+ * the asset shows. One on another plate's point is that plate's to mark.
+ */
+export function classicPlateAlarms({ openAlarms }: ClassicReader, shown: ReadonlySet<string>, plated: ReadonlySet<string>): readonly MimicOpenAlarm[] {
+  return [
+    ...openAlarms.filter((a) => a.pointKey !== null && shown.has(a.pointKey)),
+    ...openAlarms.filter((a) => a.pointKey === null || !plated.has(a.pointKey)),
+  ];
+}
+
 /** The reader of an item with no source, or whose unit did not resolve. */
-export const NO_CLASSIC_READER: ClassicReader = { assetCode: null, topAlarm: null, openAlarms: [], sample: () => undefined, breaker: null };
+export const NO_CLASSIC_READER: ClassicReader = { assetCode: null, topAlarm: null, openAlarms: [], hiddenAlarms: 0, sample: () => undefined, breaker: null };
 
 /**
  * The live reader of one source. A sample is stale when its asset is silent past its window, or
@@ -143,6 +156,7 @@ export function classicReader(
     assetCode: asset.code,
     topAlarm: member.topAlarm,
     openAlarms: member.openAlarms ?? [],
+    hiddenAlarms: member.openAlarms === undefined ? 0 : Math.max(0, member.activeAlarms - member.openAlarms.length),
     sample: (pointKey) => {
       if (bound !== null && !bound.has(pointKey)) return undefined;
       const latest = readings.pointLatest(asset.id, { pointKey });
