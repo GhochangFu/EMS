@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { fetchSiteWidgets } from "../api/dashboard-site-widgets";
 import { useAlarmsSocket } from "./use-alarms-socket";
+import { mimicNodesQueryPrefix } from "./use-mimic-nodes";
 import { catalogValuesQueryPrefix } from "./use-dashboard-telemetry";
 
 /** The prefix, without the ids: one socket event refreshes every tab's entry. */
@@ -50,8 +51,11 @@ export function useSiteWidgets(dashboardId: string, tabKey: string | null, optio
  */
 export function useSiteWidgetsAlarmRefresh(): void {
   const qc = useQueryClient();
-  useAlarmsSocket(() => {
+  useAlarmsSocket(({ type }) => {
     void qc.invalidateQueries({ queryKey: siteWidgetsQueryPrefix });
     void qc.invalidateQueries({ queryKey: catalogValuesQueryPrefix });
+    // A classic mimic's mark blinks until this event (ADR 0145 Amendment 1). Only this one: the read is
+    // the canvas's heaviest, and every other change can wait for its 30 s poll.
+    if (type === "acknowledged") void qc.invalidateQueries({ queryKey: mimicNodesQueryPrefix });
   });
 }

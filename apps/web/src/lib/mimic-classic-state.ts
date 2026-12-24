@@ -159,6 +159,55 @@ export function deriveClassicFlow(
   return main === "running" || main === "open" ? "flowing" : "still";
 }
 
+/**
+ * A line's flow from all its sources (ADR 0145 Amendment 1): every one of `all` (its valves) and at
+ * least one of `feeders` (the pumps that share it) must carry flow. `null`: nothing is bound.
+ *
+ * With known and unknown sources mixed, the answer is only what is sure: one closed valve, or no pump
+ * running, is "still" whatever the others say; one running pump is enough beside a silent one; and
+ * anything else that hangs on an unknown source is `unknown`.
+ */
+export function combineClassicFlow(all: readonly ClassicFlowState[], feeders: readonly ClassicFlowState[]): ClassicFlowState | null {
+  const fed: readonly ClassicFlowState[] =
+    feeders.length === 0 ? [] : feeders.includes("flowing") ? ["flowing"] : feeders.includes("unknown") ? ["unknown"] : ["still"];
+  const parts = [...all, ...fed];
+  if (parts.length === 0) return null;
+  return parts.includes("still") ? "still" : parts.includes("unknown") ? "unknown" : "flowing";
+}
+
+/** Whether a trip is active now: a drive's own, or a gate's or valve's motor. */
+export function isClassicTripped(state: ClassicState | null): boolean {
+  return state !== null && (state.main === "tripped" || state.motor === "tripped");
+}
+
+/** How far an item's open alarms are acknowledged: every one, the named one but not surely the rest, or not the named one. */
+export type ClassicAcknowledgement = "all" | "named" | "none";
+
+/**
+ * The acknowledgement of these open alarms, whose first is the one the item names; `null` when there
+ * is none. `hidden` counts the open alarms the answer left out (it holds the first 20): nobody can say
+ * those are acknowledged, so they never read "all".
+ */
+export function classicAcknowledged(alarms: readonly MimicOpenAlarm[], hidden = 0): ClassicAcknowledgement | null {
+  const [named] = alarms;
+  if (named === undefined) return null;
+  if (!named.acknowledged) return "none";
+  return hidden === 0 && alarms.every((a) => a.acknowledged) ? "all" : "named";
+}
+
+/** Whether the alarm mark blinks: until every open alarm it stands for is acknowledged. */
+export const classicAlarmBlinks = (acknowledged: ClassicAcknowledgement | null): boolean => acknowledged === "none" || acknowledged === "named";
+
+const ACKNOWLEDGED_TEXT: Readonly<Record<ClassicAcknowledgement, string>> = {
+  all: " (acknowledged)",
+  named: " (acknowledged; check the other alarms)",
+  none: " (not acknowledged)",
+};
+
+/** The acknowledgement in words, after an alarm's message: a blink is never the only sign of it. */
+export const classicAcknowledgedText = (acknowledged: ClassicAcknowledgement | null): string =>
+  acknowledged === null ? "" : ACKNOWLEDGED_TEXT[acknowledged];
+
 /** A breaker as the classic drawing shows it. */
 export type ClassicBreakerState = "on" | "off" | "tripped" | "no-data" | "not-configured";
 

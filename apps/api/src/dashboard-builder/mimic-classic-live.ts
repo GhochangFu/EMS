@@ -14,6 +14,7 @@ interface OpenAlarmRow {
   raised_at: Date | string;
   point_key: string | null;
   operator: string | null;
+  acknowledged: boolean;
 }
 
 /** What a classic drawing needs of one shown asset, over what a card layout reads. */
@@ -57,7 +58,8 @@ export async function readClassicLive(
 
 /**
  * The open alarms of the assets a classic drawing shows, most severe
- * first and at most `MIMIC_OPEN_ALARMS_MAX` per asset, each with its rule's point key and operator.
+ * first and at most `MIMIC_OPEN_ALARMS_MAX` per asset, each with its rule's point key and operator
+ * and whether it is acknowledged.
  * A plate lights its limit lamps from these, so the alarm rules stay the one source of a limit.
  *
  * `FLEET_POOL` bypasses row security, so `organization_id = $2` on both
@@ -71,10 +73,11 @@ async function readOpenAlarms(
   const byAsset = new Map<string, MimicOpenAlarm[]>();
   const { rows } = await pool.query<OpenAlarmRow>(
     `
-    SELECT sa.id AS asset_id, oa.severity, oa.tone, oa.label, oa.message, oa.raised_at, oa.point_key, oa.operator
+    SELECT sa.id AS asset_id, oa.severity, oa.tone, oa.label, oa.message, oa.raised_at, oa.point_key, oa.operator, oa.acknowledged
     FROM unnest($1::uuid[]) AS sa(id)
     CROSS JOIN LATERAL (
-      SELECT al.id, al.severity, s.tone, s.label, al.message, al.raised_at, s.rank, r.point_key, r.operator
+      SELECT al.id, al.severity, s.tone, s.label, al.message, al.raised_at, s.rank, r.point_key, r.operator,
+             al.acknowledged_at IS NOT NULL AS acknowledged
       FROM bms.alarms al
       INNER JOIN bms.alarm_severities s ON s.code = al.severity
       LEFT JOIN bms.automation_rules r ON r.id = al.rule_id AND r.organization_id = $2
@@ -102,6 +105,7 @@ async function readOpenAlarms(
         raisedAt,
         pointKey: row.point_key,
         operator: row.operator as MimicOpenAlarm["operator"],
+        acknowledged: row.acknowledged,
       },
     ]);
   }

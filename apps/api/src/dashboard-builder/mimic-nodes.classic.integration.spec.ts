@@ -146,10 +146,11 @@ export async function assertOpenAlarmsCarryTheirRulesPoint(client: pg.PoolClient
     fixture.site.organizationId,
     fixture.assetId,
   ]);
+  await client.query("UPDATE bms.alarms SET acknowledged_at = now() WHERE organization_id = $1 AND message = 'level high'", [fixture.site.organizationId]);
   const alarms = unit(await read(client, fixture)).openAlarms ?? [];
-  expect(alarms.map((a) => [a.message, a.severity, a.pointKey, a.operator])).toEqual([
-    ["by hand", "critical", null, null],
-    ["level high", "warning", fixture.keys[1], "gt"],
+  expect(alarms.map((a) => [a.message, a.severity, a.pointKey, a.operator, a.acknowledged])).toEqual([
+    ["by hand", "critical", null, null, false],
+    ["level high", "warning", fixture.keys[1], "gt", true],
   ]);
 }
 

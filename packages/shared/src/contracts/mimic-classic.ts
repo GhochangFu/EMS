@@ -19,6 +19,8 @@ export const MIMIC_CLASSIC_BOUNDS = {
   maxItems: 240,
   maxPipes: 200,
   maxPipePoints: 24,
+  /** Further flow sources in each of a pipe's two lists. */
+  maxFlowSources: 8,
   maxBindings: 24,
   /** Points one unit may read, and one drawing in all: each is read again on every refresh. */
   maxUnitPoints: 40,
@@ -188,6 +190,8 @@ export const mimicClassicVesselSchema = z
     /** Part-height baffles, as fractions of the width. */
     baffles: z.array(fraction).max(16).optional(),
     diffusers: z.boolean().optional(),
+    /** The key of the pipe that brings its air: bubbles rise from the diffusers while that pipe flows. */
+    airPipe: key.optional(),
   })
   .strict();
 
@@ -301,6 +305,8 @@ export const mimicClassicFlowSchema = z
   .object({ source: mimicClassicSourceSchema, state: key.optional(), signal: mimicClassicSignalSchema.optional(), breaker: z.literal(true).optional() })
   .strict();
 
+const furtherFlows = z.array(mimicClassicFlowSchema).min(1).max(MIMIC_CLASSIC_BOUNDS.maxFlowSources).optional();
+
 /** A routed pipe: horizontal and vertical runs through `points`, in flow direction. */
 export const mimicClassicPipeSchema = z
   .object({
@@ -315,6 +321,10 @@ export const mimicClassicPipeSchema = z
     arrow: z.boolean().optional(),
     width: z.number().int().min(1).max(12).optional(),
     flow: mimicClassicFlowSchema.optional(),
+    /** Further sources that must all carry flow as well: a second valve on the line. */
+    flowAll: furtherFlows,
+    /** At least one of these must carry flow as well: the pumps that share the line. */
+    flowAny: furtherFlows,
   })
   .strict();
 
@@ -377,15 +387,20 @@ export const mimicClassicDrawingSchema = z
         refuse(["items", i, "lamps"], "A lamp is listed twice");
       }
     });
+    const pipeKeys = new Set(drawing.pipes.map((p) => p.key));
+    drawing.items.forEach((item, i) => {
+      if (item.type === "vessel" && item.airPipe !== undefined && !pipeKeys.has(item.airPipe)) {
+        refuse(["items", i, "airPipe"], `No pipe has the key "${item.airPipe}"`);
+      }
+    });
+    const checkFlow = ({ state, signal, breaker }: z.infer<typeof mimicClassicFlowSchema>, path: (string | number)[]): void => {
+      if ([state, signal, breaker].filter((v) => v !== undefined).length !== 1) refuse(path, "A flow names one of a state, a signal or a breaker");
+      if (state !== undefined && !bindings.has(state)) refuse([...path, "state"], `No binding is named "${state}"`);
+    };
     drawing.pipes.forEach((pipe, i) => {
       claim(pipe.key, ["pipes", i, "key"]);
-      if (pipe.flow !== undefined) {
-        const { state, signal, breaker } = pipe.flow;
-        if ([state, signal, breaker].filter((v) => v !== undefined).length !== 1) {
-          refuse(["pipes", i, "flow"], "A flow names one of a state, a signal or a breaker");
-        }
-        if (state !== undefined && !bindings.has(state)) refuse(["pipes", i, "flow", "state"], `No binding is named "${state}"`);
-      }
+      if (pipe.flow !== undefined) checkFlow(pipe.flow, ["pipes", i, "flow"]);
+      for (const list of ["flowAll", "flowAny"] as const) pipe[list]?.forEach((flow, j) => checkFlow(flow, ["pipes", i, list, j]));
       pipe.points.forEach((p, j) => {
         const prev = pipe.points[j - 1];
         if (prev !== undefined && (prev.x === p.x) === (prev.y === p.y)) {
@@ -407,7 +422,7 @@ export const mimicClassicDrawingSchema = z
       "pipe keys are unique; an equipment item's `state` names an entry of `bindings` and needs " +
       "an artwork that can show it; a vessel's `level` needs a `source`, a `fluid` and " +
       "`full` above `empty`; the canvas is at most 8 to 1; every pipe run is " +
-      "horizontal or vertical; one unit reads at most 40 points and the drawing 400; a pipe's `flow` names one of a `state`, a `signal` or a `breaker`.",
+      "horizontal or vertical; one unit reads at most 40 points and the drawing 400; a pipe's `flow`, and each entry of its `flowAll` and `flowAny`, names one of a `state`, a `signal` or a `breaker`; a vessel's `airPipe` is a pipe of the drawing.",
   );
 
 /** What `mimicClassicPointKeys` reads of a drawing; the drawing's own rules call it, so not inferred from them. */
@@ -416,6 +431,11 @@ type DrawingValue = {
   readonly items: readonly z.infer<typeof mimicClassicItemSchema>[];
   readonly pipes: readonly z.infer<typeof mimicClassicPipeSchema>[];
 };
+
+/** Every flow source a pipe names: its own, those it needs all of, and those it needs one of. */
+export function mimicClassicPipeFlows(pipe: z.infer<typeof mimicClassicPipeSchema>): readonly z.infer<typeof mimicClassicFlowSchema>[] {
+  return [...(pipe.flow === undefined ? [] : [pipe.flow]), ...(pipe.flowAll ?? []), ...(pipe.flowAny ?? [])];
+}
 
 /** The point keys a binding reads. */
 function bindingPoints(binding: MimicClassicBindingValue | undefined): string[] {
@@ -444,9 +464,7 @@ export function mimicClassicPointKeys(drawing: DrawingValue): ReadonlyMap<string
     if (item.type === "breaker") add(item.source?.unit, []);
     if (item.type === "plate") add(item.source?.unit, item.rows.map((row) => row.point));
   }
-  for (const { flow } of drawing.pipes) {
-    if (flow === undefined) continue;
-    const { state, signal, source } = flow;
+  for (const { state, signal, source } of drawing.pipes.flatMap(mimicClassicPipeFlows)) {
     add(source.unit, state !== undefined ? bindingPoints(bindings.get(state)) : signal === undefined ? [] : [signal.point]);
   }
   return new Map([...read].map(([unit, points]) => [unit, [...points]]));

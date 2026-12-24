@@ -10,7 +10,7 @@ export type ClassicFixtureOptions = {
   readonly stale?: boolean;
   /** One point's own age in milliseconds, while its asset stays live. */
   readonly ages?: Readonly<Record<string, number>>;
-  readonly alarms?: Readonly<Record<string, MimicNodeAlarmDto & Partial<Pick<MimicOpenAlarm, "pointKey" | "operator">>>>;
+  readonly alarms?: Readonly<Record<string, MimicNodeAlarmDto & Partial<Pick<MimicOpenAlarm, "pointKey" | "operator" | "acknowledged">>>>;
 };
 
 /** What the platform's breaker points mean (`bms.point_key_states`), which map no OFF contact. */
@@ -62,7 +62,7 @@ export function classicFixture(
         points[pointKey] === undefined ? [] : [{ pointKey, name: null, unit: null, headlineRank: null, latest: null }],
       ),
       members: [],
-      openAlarms: alarm === undefined ? [] : [{ pointKey: null, operator: null, ...alarm }],
+      openAlarms: alarm === undefined ? [] : [{ pointKey: null, operator: null, acknowledged: false, ...alarm }],
       boundPoints: Object.keys(points),
     };
   });

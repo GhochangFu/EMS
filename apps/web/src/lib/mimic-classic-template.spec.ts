@@ -1,8 +1,10 @@
 import { expect } from "vitest";
 
-import { MIMIC_LAYOUT_BOUNDS, mimicClassicDrawingSchema, putMimicLayoutBodySchema } from "@bms/shared/contracts";
+import type { MimicClassicFlow, MimicClassicPipe } from "@bms/shared";
+import { MIMIC_LAYOUT_BOUNDS, mimicClassicDrawingSchema, mimicClassicPipeFlows, putMimicLayoutBodySchema } from "@bms/shared/contracts";
 
 import { startFromTemplate } from "./mimic-classic-editor";
+import { combineClassicFlow } from "./mimic-classic-state";
 import { CLASSIC_TEMPLATE, classicRoleItems } from "./mimic-classic-template";
 import { emptyEditorLayout, toWriteBody } from "./mimic-editor";
 
@@ -111,4 +113,130 @@ export function theSamplesHoldOnlyThePointsTheAssetsHave(): void {
   for (const n of [2, 3]) expect(points("electrical", `stp-ups-${n}`)).toEqual(expect.arrayContaining(["mains_fail", "on_battery", "on_line_mode"]));
   for (const slug of ["sludge", "chlorination"])
     for (const n of [5, 6]) expect(points(slug, `stp-pump-${n}`)).toEqual(["pump_status", "pump_trip", "remote_selected"]);
+}
+
+/** ADR 0145 Amendment 1, by hand: `valves + one of pumps` for each line with more than one source. */
+const SHARED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  overview: {
+    header: "+ stp-pump-1 stp-pump-2 stp-pump-3 stp-pump-4",
+    feed_main: "+ stp-drive-2 stp-drive-3",
+    cake_main: "+ stp-drive-2 stp-drive-3",
+  },
+  inlet: {
+    chamber_out: "+ stp-gate-1 stp-gate-2 stp-gate-3",
+    sump_in: "+ stp-gate-1 stp-gate-2 stp-gate-3",
+    pretreat_out: "+ stp-gate-6 stp-gate-8",
+    to_sbr_pipe: "+ stp-gate-10 stp-gate-11",
+    header: "+ stp-pump-1 stp-pump-2 stp-pump-3 stp-pump-4",
+    header_out: "stp-gate-5 + stp-pump-1 stp-pump-2 stp-pump-3 stp-pump-4",
+    bypass_line: "stp-gate-4 + stp-pump-1 stp-pump-2 stp-pump-3 stp-pump-4",
+  },
+  sbr: {
+    effluent_main: "+ stp-gate-1 stp-gate-4",
+    air_header: "+ stp-blower-1 stp-blower-2 stp-blower-3",
+    air_1: "stp-gate-3 stp-gate-2 + stp-blower-1 stp-blower-2 stp-blower-3",
+    air_2: "stp-gate-6 stp-gate-5 + stp-blower-1 stp-blower-2 stp-blower-3",
+    sludge_out: "+ stp-pump-2 stp-pump-4",
+    decant_out: "+ stp-decanter-1 stp-decanter-2",
+  },
+  sludge: {
+    chamber_header: "stp-gate-4 + stp-pump-1 stp-pump-2 stp-pump-3 stp-pump-4",
+    sump_out: "+ stp-pump-5 stp-pump-6",
+    feed_1: "stp-gate-2 + stp-pump-5",
+    feed_2: "stp-gate-3 + stp-pump-6",
+    dose_suction: "+ stp-pump-7 stp-pump-8",
+    dose_main: "+ stp-pump-7 stp-pump-8",
+    dose_up: "+ stp-pump-7 stp-pump-8",
+  },
+  chlorination: {
+    caustic_suction: "+ stp-pump-3 stp-pump-4",
+    caustic_main: "+ stp-pump-3 stp-pump-4",
+    booster_suction: "+ stp-pump-1 stp-pump-2",
+    booster_main: "+ stp-pump-1 stp-pump-2",
+    utility_suction: "+ stp-pump-5 stp-pump-6",
+    utility_main: "+ stp-pump-5 stp-pump-6",
+  },
+};
+
+/** Each line more than one unit feeds or stops reads exactly those units, and no other line does. */
+export function everySharedLineNamesItsValvesAndPumps(): void {
+  for (const { slug, roles, drawing } of CLASSIC_TEMPLATE) {
+    const said = drawing.pipes.flatMap((p) => {
+      if (p.flowAll === undefined && p.flowAny === undefined) return [];
+      const names = (flows: typeof p.flowAny): string => (flows ?? []).map((f) => roles[f.source.unit]).join(" ");
+      return [[p.key, `${names([...(p.flow === undefined ? [] : [p.flow]), ...(p.flowAll ?? [])])} + ${names(p.flowAny)}`.trim()]];
+    });
+    expect(Object.fromEntries(said), slug).toEqual(SHARED[slug] ?? {});
+  }
+}
+
+/** Each basin's bubbles follow its own air line. */
+export function eachBasinNamesItsAirLine(): void {
+  const basins = viewOf("sbr").drawing.items.flatMap((i) => (i.type === "vessel" ? [[i.key, i.airPipe]] : []));
+  expect(basins).toEqual([["basin_1", "air_1"], ["basin_2", "air_2"]]);
+}
+
+/** A site puts five-letter tags on the overview's four pumps: at 33 px apart they do not touch. */
+export function theOverviewPumpsLeaveRoomForASitesTags(): void {
+  const at = viewOf("overview").drawing.items.flatMap((i) => (i.type === "equipment" && i.art === "submersible_pump" ? [i.x] : []));
+  expect(at.slice(1).map((x, i) => x - (at[i] ?? 0))).toEqual([33, 33, 33]);
+}
+
+/** The electrical view heads its three supplies MAIN UPS, UPS 1 and UPS 2. */
+export function theUpsHeadingsNameTheMainOneFirst(): void {
+  const { drawing } = viewOf("electrical");
+  const title = (n: number): string | undefined => drawing.items.flatMap((i) => (i.type === "box" && i.key === `stp_ups_${n}_title` ? [i.label] : []))[0];
+  expect([1, 2, 3].map(title)).toEqual(["MAIN UPS", "UPS 1", "UPS 2"]);
+}
+
+/** The pumps enter this line before its valve, which may be shut while one runs. */
+const HELD_PAST_THE_JOINT: readonly string[] = ["sludge chamber_header"];
+/** The risers cross this header up to their gauges, so none ends on it. */
+const FED_BY_CROSSING: readonly string[] = ["inlet header"];
+type Point = { readonly x: number; readonly y: number };
+const between = (a: number, b: number, c: number): boolean => Math.min(a, b) <= c && c <= Math.max(a, b);
+const lies = (p: Point, pipe: MimicClassicPipe): boolean =>
+  pipe.points.slice(1).some((b, i) => {
+    const a = pipe.points[i] ?? b;
+    return a.x === b.x ? p.x === a.x && between(a.y, b.y, p.y) : p.y === a.y && between(a.x, b.x, p.x);
+  });
+const same = (a: Point | undefined, b: Point | undefined): boolean => a?.x === b?.x && a?.y === b?.y;
+
+/**
+ * No joint may show a flow that comes from nowhere or goes nowhere, for any state of the drives and
+ * valves: a line that flows out of a joint has a flowing line behind it, and one that flows into a
+ * joint has a flowing line ahead. Valves of the line ahead count as open: they may stop it.
+ */
+export function noLineFlowsOutOfOrIntoAStillOne(): void {
+  const wrong: string[] = [];
+  let joints = 0;
+  for (const { slug, drawing } of CLASSIC_TEMPLATE) {
+    const bound = drawing.pipes.filter((p) => mimicClassicPipeFlows(p).length > 0);
+    const holds = (from: MimicClassicPipe, into: readonly MimicClassicPipe[], openAhead: boolean): boolean => {
+      const units = [...new Set([from, ...into].flatMap(mimicClassicPipeFlows).map((f) => f.source.unit))];
+      const own = new Set(mimicClassicPipeFlows(from).map((f) => f.source.unit));
+      const flowing = (pipe: MimicClassicPipe, on: number): boolean => {
+        const say = (f: MimicClassicFlow) =>
+          ((on >> units.indexOf(f.source.unit)) & 1) === 1 || (openAhead && f.state === "valve" && !own.has(f.source.unit)) ? "flowing" : "still";
+        return combineClassicFlow([...(pipe.flow === undefined ? [] : [pipe.flow]), ...(pipe.flowAll ?? [])].map(say), (pipe.flowAny ?? []).map(say)) === "flowing";
+      };
+      joints += 1;
+      return Array.from({ length: 2 ** units.length }, (_, on) => on).every((on) => !flowing(from, on) || into.some((p) => flowing(p, on)));
+    };
+    for (const pipe of bound) {
+      const [start, end] = [pipe.points[0] as Point, pipe.points.at(-1) as Point];
+      const others = bound.filter((p) => p !== pipe && p.medium === pipe.medium);
+      const behind = others.filter((p) => lies(start, p) && !same(start, p.points[0]));
+      // A header is also fed by the lines that end along it.
+      const along = others.filter((p) => !behind.includes(p) && lies(p.points.at(-1) as Point, pipe) && !same(p.points.at(-1), end));
+      if (behind.length > 0 && !FED_BY_CROSSING.includes(`${slug} ${pipe.key}`) && !holds(pipe, [...behind, ...along], false)) wrong.push(`${slug}: ${pipe.key} flows out of a still joint`);
+      const ahead = others.filter((p) => lies(end, p) && !same(end, p.points.at(-1)) && !HELD_PAST_THE_JOINT.includes(`${slug} ${p.key}`));
+      const series = ahead.every((p) => same(end, p.points[0]));
+      if (ahead.length > 0 && !holds(pipe, ahead, series)) wrong.push(`${slug}: ${pipe.key} flows into a still joint`);
+      const twin = others.find((p) => pipe.key < p.key && same(start, p.points[0]) && lies(p.points[1] as Point, { ...pipe, points: pipe.points.slice(0, 2) }));
+      if (twin !== undefined) wrong.push(`${slug}: ${pipe.key} and ${twin.key} share a piece`);
+    }
+  }
+  expect(wrong).toEqual([]);
+  expect(joints, "the check found the joints").toBeGreaterThan(40);
 }

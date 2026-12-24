@@ -3,6 +3,7 @@ import {
   arrow,
   CHLORINE_SUPPLY,
   equipment,
+  fedBy,
   FLOW,
   flows,
   IDLE_BLOWER,
@@ -22,6 +23,11 @@ import {
   RUN_PUMP_NO_MODE,
   view,
 } from "./build";
+
+/** The two pumps that share each line. */
+const CAUSTIC = ["stp-pump-3", "stp-pump-4"] as const;
+const BOOSTER = ["stp-pump-1", "stp-pump-2"] as const;
+const UTILITY = ["stp-pump-5", "stp-pump-6"] as const;
 
 /** Tab 5 — chlorine dosing, contact tank and treated-water pumping. */
 export const CHLORINATION = view({
@@ -66,21 +72,27 @@ export const CHLORINATION = view({
     pipe("chlorine_a", "chlorine", [308, 215, 336, 215, 336, 150, 478, 150, 478, 335], { width: 4 }),
     pipe("chlorine_b", "chlorine", [308, 285, 356, 285, 356, 215, 500, 215, 500, 335], { width: 4 }),
     pipe("sbr_in", "decant", [336, 372, 395, 372]),
-    pipe("caustic_suction", "decant", [210, 460, 274, 460], { width: 3 }),
-    pipe("caustic_suction_b", "decant", [240, 460, 240, 522, 274, 522], { width: 3 }),
-    pipe("caustic_out", "decant", [299, 449, 356, 449, 356, 412, 395, 412], { width: 3, ...flows("stp-pump-3", "pump") }),
+    pipe("caustic_suction", "decant", [210, 460, 240, 460], { width: 3, ...fedBy(CAUSTIC, "pump") }),
+    pipe("caustic_suction_a", "decant", [240, 460, 274, 460], { width: 3, ...flows("stp-pump-3", "pump") }),
+    pipe("caustic_suction_b", "decant", [240, 460, 240, 522, 274, 522], { width: 3, ...flows("stp-pump-4", "pump") }),
+    pipe("caustic_main", "decant", [356, 449, 356, 412, 395, 412], { width: 3, ...fedBy(CAUSTIC, "pump") }),
+    pipe("caustic_out", "decant", [299, 449, 356, 449], { width: 3, ...flows("stp-pump-3", "pump") }),
     pipe("caustic_out_b", "decant", [299, 511, 356, 511, 356, 449], { width: 3, ...flows("stp-pump-4", "pump") }),
     pipe("air_a", "black", [408, 524, 396, 524, 396, 490, 420, 490, 420, 453], { width: 3, arrow: true, ...flows("stp-blower-1", "blower") }),
     pipe("air_b", "black", [508, 524, 494, 524, 494, 453], { width: 3, arrow: true, ...flows("stp-blower-2", "blower") }),
-    pipe("booster_suction", "process", [701, 352, 744, 352, 744, 188, 716, 188], { width: 4 }),
-    pipe("booster_suction_b", "process", [744, 248, 716, 248], { width: 4 }),
-    pipe("booster_out", "process", [688, 177, 524, 177, 524, 335], { width: 4, arrow: true, ...flows("stp-pump-1", "pump") }),
+    pipe("booster_suction", "process", [701, 352, 744, 352, 744, 248], { width: 4, ...fedBy(BOOSTER, "pump") }),
+    pipe("booster_suction_a", "process", [744, 248, 744, 188, 716, 188], { width: 4, ...flows("stp-pump-1", "pump") }),
+    pipe("booster_suction_b", "process", [744, 248, 716, 248], { width: 4, ...flows("stp-pump-2", "pump") }),
+    pipe("booster_main", "process", [524, 237, 524, 335], { width: 4, arrow: true, ...fedBy(BOOSTER, "pump") }),
+    pipe("booster_out", "process", [688, 177, 524, 177, 524, 237], { width: 4, ...flows("stp-pump-1", "pump") }),
     pipe("booster_out_b", "process", [688, 237, 524, 237], { width: 4, ...flows("stp-pump-2", "pump") }),
     pipe("outfall", "process", [701, 380, 960, 380]),
     pipe("bypass", "process_dark", [892, 316, 892, 380], { arrow: true }),
-    pipe("utility_suction", "process", [701, 470, 744, 470, 744, 442, 784, 442], { width: 4 }),
-    pipe("utility_suction_b", "process", [744, 470, 744, 504, 784, 504], { width: 4 }),
-    pipe("utility_out", "process", [809, 431, 920, 431, 920, 462, 960, 462], { width: 4, ...flows("stp-pump-5", "pump") }),
+    pipe("utility_suction", "process", [701, 470, 744, 470], { width: 4, ...fedBy(UTILITY, "pump") }),
+    pipe("utility_suction_a", "process", [744, 470, 744, 442, 784, 442], { width: 4, ...flows("stp-pump-5", "pump") }),
+    pipe("utility_suction_b", "process", [744, 470, 744, 504, 784, 504], { width: 4, ...flows("stp-pump-6", "pump") }),
+    pipe("utility_main", "process", [920, 462, 960, 462], { width: 4, ...fedBy(UTILITY, "pump") }),
+    pipe("utility_out", "process", [809, 431, 920, 431, 920, 462], { width: 4, ...flows("stp-pump-5", "pump") }),
     pipe("utility_out_b", "process", [809, 493, 920, 493, 920, 462], { width: 4, ...flows("stp-pump-6", "pump") }),
   ],
   sample: {

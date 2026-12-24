@@ -2,7 +2,7 @@ import { expect } from "vitest";
 
 import type { MimicClassicBinding, MimicClassicLampCode, MimicOpenAlarm } from "@bms/shared";
 
-import { classicBreakerMain, classicStateText, deriveClassicFlow, deriveClassicState, plateLamps, type ClassicSample } from "./mimic-classic-state";
+import { classicAcknowledged, classicAlarmBlinks, classicBreakerMain, classicStateText, combineClassicFlow, isClassicTripped, deriveClassicFlow, deriveClassicState, plateLamps, type ClassicSample } from "./mimic-classic-state";
 
 /**
  * `F4.427` / ADR 0145 — the classic drawing's state rules. A sample that is stale or missing is
@@ -127,7 +127,7 @@ export function theStateIsSaidInWords(): void {
 /** A lamp is lit by an open alarm on its point, on the rule's side; a critical one takes the outer lamp. */
 export function theLampsReadTheOpenAlarms(): void {
   const alarm = (operator: MimicOpenAlarm["operator"], tone: MimicOpenAlarm["tone"] = "warning", pointKey: string | null = "level"): MimicOpenAlarm => ({
-    severity: tone, tone, label: tone, message: "m", raisedAt: "2026-12-23T09:00:00.000Z", pointKey, operator,
+    severity: tone, tone, label: tone, message: "m", raisedAt: "2026-12-23T09:00:00.000Z", pointKey, operator, acknowledged: false,
   });
   const all = ["LL", "L", "H", "HH"] as const;
   const lit = (alarms: MimicOpenAlarm[], lamps: readonly MimicClassicLampCode[] = all) => plateLamps(lamps, "level", alarms).filter((l) => l.lit).map((l) => l.code);
@@ -185,4 +185,41 @@ export function aPipeFlowsOnlyWhenItIsKnownTo(): void {
   expect(signal(0, true)).toBe("unknown");
   const breaker = (state: Parameters<typeof classicBreakerMain>[0]) => deriveClassicFlow({ source, breaker: true }, undefined, () => null, state);
   expect([breaker("closed"), breaker("open"), breaker("tripped"), breaker("unknown"), breaker(null)]).toEqual(["flowing", "still", "still", "unknown", "unknown"]);
+}
+
+/** ADR 0145 Amendment 1: every gate open and at least one feeder running; one sure "no" beats a "not known". */
+export function aSharedLineNeedsItsValveAndOnePump(): void {
+  const of = (all: Parameters<typeof combineClassicFlow>[0], any: Parameters<typeof combineClassicFlow>[1]) => combineClassicFlow(all, any);
+  expect(of([], []), "nothing bound keeps the fixed look").toBeNull();
+  expect(of(["flowing"], []), "a gravity line follows its valve").toBe("flowing");
+  expect(of(["flowing"], ["still", "flowing"])).toBe("flowing");
+  expect(of(["flowing"], ["still", "still"]), "valve open, no pump").toBe("still");
+  expect(of(["still"], ["flowing"]), "pump on, valve shut").toBe("still");
+  expect(of(["flowing", "still"], ["flowing"]), "one valve of two shut").toBe("still");
+  expect(of(["unknown"], ["flowing"])).toBe("unknown");
+  expect(of(["flowing"], ["unknown", "still"]), "the silent pump may run").toBe("unknown");
+  expect(of(["flowing"], ["unknown", "flowing"]), "one pump surely runs").toBe("flowing");
+  expect(of(["still"], ["unknown"]), "a shut valve stops the line whatever the pump does").toBe("still");
+  expect(of(["unknown"], ["still"]), "no pump runs, whatever the valve does").toBe("still");
+  expect(of([], ["unknown"])).toBe("unknown");
+}
+
+/** A drive trips on its state, a valve on its motor; an item with no state never does. */
+export function aTripIsADrivesOrAValveMotors(): void {
+  const drive = (values: Record<string, number>) => isClassicTripped(deriveClassicState(DRIVE, live(values)));
+  expect([drive({ run: 1, trip: 1 }), drive({ run: 1, trip: 0 }), drive({ run: 0, trip: 0 })]).toEqual([true, false, false]);
+  expect(isClassicTripped(deriveClassicState(DRIVE, stale({ run: 1, trip: 1 }))), "a stale trip is not an active one").toBe(false);
+  expect(isClassicTripped(deriveClassicState(VALVE, live({ open: 1, closed: 0, trip: 1, opening: 0, closing: 0 })))).toBe(true);
+  expect(isClassicTripped(null)).toBe(false);
+}
+
+/** The mark blinks until every alarm it stands for is acknowledged, and the words name how far that is. */
+export function oneUnacknowledgedAlarmIsEnough(): void {
+  const alarm = (acknowledged: boolean): MimicOpenAlarm => ({ severity: "warning", tone: "warning", label: "W", message: "m", raisedAt: "2026-12-24T00:00:00.000Z", pointKey: null, operator: null, acknowledged });
+  expect(classicAcknowledged([alarm(true), alarm(false)]), "the named one is, another is not").toBe("named");
+  expect(classicAcknowledged([alarm(false), alarm(true)])).toBe("none");
+  expect(classicAcknowledged([alarm(true)])).toBe("all");
+  expect(classicAcknowledged([alarm(true)], 1), "one more is open than the answer holds").toBe("named");
+  expect((["none", "named", "all", null] as const).map(classicAlarmBlinks)).toEqual([true, true, false, false]);
+  expect(classicAcknowledged([]), "nothing to say").toBeNull();
 }

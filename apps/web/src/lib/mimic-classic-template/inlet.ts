@@ -3,6 +3,7 @@ import {
   arrow,
   CLOSED,
   equipment,
+  fedBy,
   FLOW,
   flows,
   handGate,
@@ -33,6 +34,8 @@ const COARSE = [
   { tag: "SCREEN 2", y: 420, left: "MG-2", role: "stp-gate-2", right: "HG-2" },
   { tag: "SCREEN 3", y: 600, left: "MG-3", role: "stp-gate-3", right: "HG-3" },
 ] as const;
+
+const SCREEN_GATES = ["stp-gate-1", "stp-gate-2", "stp-gate-3"] as const;
 
 const PUMPS = [
   { tag: "P-1", role: "stp-pump-1", x: 356, pt: "PT-1", pressure: "stp-pressure-1" },
@@ -100,24 +103,29 @@ export const INLET = view({
   ],
   pipes: [
     pipe("inlet_pipe", "process", [80, 350, 90, 350, 90, 390]),
-    pipe("chamber_out", "process", [105, 420, 184, 420], flows("stp-gate-2", "valve")),
+    pipe("chamber_out", "process", [105, 420, 132, 420], fedBy(SCREEN_GATES, "valve")),
+    pipe("screens_in", "process", [132, 420, 184, 420], flows("stp-gate-2", "valve")),
     pipe("screens_in_up", "process", [132, 420, 132, 240, 184, 240], flows("stp-gate-1", "valve")),
     pipe("screens_in_down", "process", [132, 420, 132, 600, 184, 600], flows("stp-gate-3", "valve")),
     pipe("screens_out_up", "process", [240, 240, 294, 240, 294, 420], flows("stp-gate-1", "valve")),
     pipe("screens_out_down", "process", [240, 600, 294, 600, 294, 420], flows("stp-gate-3", "valve")),
-    pipe("screens_out", "process", [240, 420, 322, 420], flows("stp-gate-2", "valve")),
+    pipe("screens_out", "process", [240, 420, 294, 420], flows("stp-gate-2", "valve")),
+    pipe("sump_in", "process", [294, 420, 322, 420], fedBy(SCREEN_GATES, "valve")),
     ...PUMPS.map((p) => pipe(`riser_${keyOf(p.tag)}`, "process_dark", [p.x, 511, p.x, 319], flows(p.role, "pump"))),
-    pipe("header", "process_dark", [356, 328, 694, 328, 694, 400], flows("stp-gate-5", "valve")),
-    pipe("bypass_line", "process_dark", [625, 328, 625, 200], { arrow: true, ...flows("stp-gate-4", "valve") }),
+    // Up to the bypass tee the pumps alone fill the header; past it each way has its own valve.
+    pipe("header", "process_dark", [356, 328, 625, 328], fedBy(PUMPS.map((p) => p.role), "pump")),
+    pipe("header_out", "process_dark", [625, 328, 694, 328, 694, 400], fedBy(PUMPS.map((p) => p.role), "pump", ["stp-gate-5"])),
+    pipe("bypass_line", "process_dark", [625, 328, 625, 200], { arrow: true, ...fedBy(PUMPS.map((p) => p.role), "pump", ["stp-gate-4"]) }),
     pipe("ft_1_tap", "black", [694, 170, 694, 328], { dashed: true, width: 1 }),
-    pipe("pretreat_out_up", "process", [708, 435, 716, 435, 716, 240, 784, 240], flows("stp-gate-6", "valve")),
-    pipe("pretreat_out_down", "process", [708, 435, 716, 435, 716, 500, 784, 500], flows("stp-gate-8", "valve")),
+    pipe("pretreat_out", "process", [708, 435, 716, 435], fedBy(["stp-gate-6", "stp-gate-8"], "valve")),
+    pipe("pretreat_out_up", "process", [716, 435, 716, 240, 784, 240], flows("stp-gate-6", "valve")),
+    pipe("pretreat_out_down", "process", [716, 435, 716, 500, 784, 500], flows("stp-gate-8", "valve")),
     ...TRAINS.flatMap((t) => [
       pipe(`channel_${t.n}_out`, "process", [862, t.y, 920, t.y], flows(t.roles[1], "valve")),
-      pipe(`grit_${t.n}_grit`, "black", [957, t.y + 56, 957, t.y + 84], { width: 3 }),
+      pipe(`grit_${t.n}_grit`, "black", [957, t.y + 56, 957, t.y + 84], { width: 3, ...flows(t.pump, "pump") }),
       pipe(`grit_${t.n}_out`, "process", [994, t.y, 1046, t.y, 1046, 370], flows(t.roles[2], "valve")),
     ]),
-    pipe("to_sbr_pipe", "process", [1046, 370, 1056, 370]),
+    pipe("to_sbr_pipe", "process", [1046, 370, 1056, 370], fedBy(TRAINS.map((t) => t.roles[2]), "valve")),
     pipe("coarse_chute", "process", [236, 362, 308, 362, 308, 700, 321, 700], { dashed: true, width: 2 }),
     pipe("trolley_1_chute", "black", [417, 700, 468, 700, 468, 720], { width: 2, arrow: true }),
     pipe("fine_1_chute", "process", [794, 261, 794, 330, 778, 330, 778, 700, 814, 700], { dashed: true, width: 2 }),

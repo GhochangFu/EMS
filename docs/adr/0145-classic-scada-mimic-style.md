@@ -3,8 +3,8 @@
 ## Status
 
 **Accepted — 2026-12-23**, by the owner. No
-dashboard, layout or seed uses the style yet: each site's change to it is a
-separate step (answer 7).
+seed uses the style: each site's change to it is a separate step (answer 7). **Amendment 1 — 2026-12-24** (motion, and lines with
+more than one source) is at the end.
 
 Amends: ADR 0079 and 0081 (one more optional field on a mimic
 layout and on the `mimic-nodes` answer), ADR 0120 and 0121 (a second canvas in
@@ -173,13 +173,13 @@ widget. A test holds that every listed role has an item
 | `stp-screen-2` | `symbol FS-1` |
 | `stp-gate-7` | `symbol MG-7`, `pipe flow` |
 | `stp-drive-1` | `symbol DM-1` |
-| `stp-pump-5` | `symbol RP-1` |
+| `stp-pump-5` | `symbol RP-1`, `pipe flow` |
 | `stp-drive-3` | `symbol CL-1` |
 | `stp-gate-10` | `symbol MG-10`, `pipe flow` |
 | `stp-gate-8` | `symbol MG-8`, `pipe flow` |
 | `stp-gate-9` | `symbol MG-9`, `pipe flow` |
 | `stp-drive-2` | `symbol DM-2` |
-| `stp-pump-6` | `symbol RP-2` |
+| `stp-pump-6` | `symbol RP-2`, `pipe flow` |
 | `stp-drive-4` | `symbol CL-2` |
 | `stp-gate-11` | `symbol MG-11`, `pipe flow` |
 | `stp-conveyor-1` | `symbol CONV-1` |
@@ -191,14 +191,14 @@ widget. A test holds that every listed role has an item
 |---|---|
 | `stp-basin-1` | `tank`, `plate CYCLE 1`, `plate INFLOW 1`, `plate LEVEL 1`, `plate DO 1`, `plate TEMP 1`, `plate OUTFLOW 1` |
 | `stp-gate-1` | `symbol IV-1`, `pipe flow` |
-| `stp-gate-2` | `symbol AV-1` |
+| `stp-gate-2` | `symbol AV-1`, `pipe flow` |
 | `stp-gate-3` | `symbol PV-1`, `pipe flow` |
 | `stp-pump-1` | `symbol RP-1`, `pipe flow` |
 | `stp-pump-2` | `symbol WP-1`, `pipe flow` |
 | `stp-decanter-1` | `plate`, `symbol`, `pipe flow` |
 | `stp-basin-2` | `tank`, `plate CYCLE 2`, `plate INFLOW 2`, `plate LEVEL 2`, `plate DO 2`, `plate TEMP 2`, `plate OUTFLOW 2` |
 | `stp-gate-4` | `symbol IV-2`, `pipe flow` |
-| `stp-gate-5` | `symbol AV-2` |
+| `stp-gate-5` | `symbol AV-2`, `pipe flow` |
 | `stp-gate-6` | `symbol PV-2`, `pipe flow` |
 | `stp-pump-3` | `symbol RP-2`, `pipe flow` |
 | `stp-pump-4` | `symbol WP-2`, `pipe flow` |
@@ -232,9 +232,9 @@ widget. A test holds that every listed role has an item
 | `stp-level-switch-2` | `plate` |
 | `stp-pump-7` | `symbol DP-7`, `pipe flow` |
 | `stp-pump-8` | `symbol DP-8`, `pipe flow` |
-| `stp-gate-2` | `symbol MV-2` |
+| `stp-gate-2` | `symbol MV-2`, `pipe flow` |
 | `stp-drive-4` | `symbol CEN-1`, `pipe flow` |
-| `stp-gate-3` | `symbol MV-3` |
+| `stp-gate-3` | `symbol MV-3`, `pipe flow` |
 | `stp-drive-5` | `symbol CEN-2`, `pipe flow` |
 
 ### Chlorination
@@ -300,12 +300,12 @@ widget. A test holds that every listed role has an item
 
 ## Known limits
 
-- **One flow source per pipe.** A pipe that several pumps share (after a tee) is
-  drawn in its plain colour, neither moving nor still.
+- One flow source per pipe: lifted by Amendment 1.
 - **The look follows the old screens, not `TRINETRA.html`** (AGENTS.md §5). That
   is the purpose, but it is a departure.
 - An open alarm on a unit that no item draws is not shown on the drawing.
-- The widget's `motion` and `glyphSet` choices do not apply to a classic drawing.
+- The widget's `glyphSet` choice does not apply to a classic drawing. Its `motion`
+  switch does (Amendment 1).
 - The copilot can neither see nor edit a drawing. A save it proposes keeps it.
 - A point key in a drawing is not checked on the server. The editor warns about
   an unknown one, and it shows as "no signal configured".
@@ -353,3 +353,73 @@ None.
 - AGENTS.md says "52 roles"; a `chore(agents):` PR must raise the count.
 - `F4.426` changed the same resolver file for speed and landed first; its reads
   are kept as they are.
+
+## Amendment 1 — motion, and lines with more than one source (2026-12-24)
+
+The owner decided four things on 2026-12-24, after the first drawings were on a
+site:
+
+1. **All equipment moves while it runs.** Pumps, blowers, mixers and agitators
+   turn; screens, conveyors, classifiers and centrifuges move; air bubbles rise in
+   a basin.
+2. **An alarm mark blinks until it is acknowledged**, then stands still until the
+   alarm clears. A tripped unit blinks while its trip is active.
+3. **A line that a pump feeds moves only when its valve is open and at least one
+   of its pumps runs.** A line several pumps share can then move too. A gravity
+   line still follows its valve.
+4. **The widget's `motion` switch also controls the classic drawings**, on by
+   default. A viewer's reduced-motion setting always wins.
+
+### How it is built
+
+- **Contract.** Three optional fields on the drawing, and a required
+  `acknowledged` on each open alarm of the answer; no migration, no new
+  dependency. A pipe
+  takes `flowAll` (further sources that must all carry flow) and `flowAny` (at
+  least one must), 1 to 8 each, of the same shape as `flow`. A vessel takes
+  `airPipe`, the key of a pipe in the drawing. A stored drawing without them is
+  valid and its lines behave as before. `acknowledged` is read from `bms.alarms.acknowledged_at` in the statement that
+  already ran.
+- **The combined rule** (`combineClassicFlow`). `flow` and every `flowAll` source
+  must carry flow, and one `flowAny` source must. With known and unknown sources
+  mixed, the line says only what is sure:
+
+  | Valves | Pumps | Line |
+  |---|---|---|
+  | one is closed | anything | not flowing |
+  | anything | none runs, all known | not flowing |
+  | all open | one runs, others stopped or unknown | flowing |
+  | all open | none is known to run, one is unknown | flow not known |
+  | one is unknown, none closed | one runs, or one is unknown | flow not known |
+
+- **What moves.** Only an item whose state is `running`. Stopped, tripped, lost,
+  unknown and "no signal configured" items stand still. Equipment motion needs no
+  change to a stored drawing.
+- **Bubbles** follow the line `airPipe` names, so they need its air valves and a
+  blower by the same rule. No component names a point or an asset. A tank with no
+  `airPipe` has no bubbles.
+- **Motion is never the only sign.** Letters, colours and marks stay and do not
+  move. The hover title and the accessible name say the flow, the trip, and
+  whether an alarm is acknowledged. The legend says what a blink means, except
+  to a viewer with reduced motion, who sees none. An acknowledgement refreshes the
+  drawing at once through the canvas's one alarm socket.
+- **Cost and safety.** The motion is CSS (`index.css`), so it causes no React
+  render. It sets opacity, a transform or a dash, never a colour; each cycle is
+  0.8 s or longer; and it exists only inside `prefers-reduced-motion:
+  no-preference`. `tests/f4.427-classic-motion-gate.test.ts` holds all three. The
+  editor's canvas stands still; its preview moves.
+- **The samples.** Every line after a tee now names the pumps that share it, and
+  some pipes are split at the tee so each part has its own sources.
+  `everySharedLineNamesItsValvesAndPumps` holds the list, and
+  `noLineFlowsOutOfOrIntoAStillOne` checks every joint in every state.
+
+### Limits
+
+- A valve with no signal is left out of a sample line's sources; with it, the line
+  would never be known.
+- On the overview, the two branches from the header to the basins keep their plain
+  colour: which basin fills is decided by valves that view does not show.
+- One unacknowledged alarm keeps an item's mark blinking, also when the more severe
+  one it names is acknowledged; the words then say to check the others. The answer
+  holds an asset's first 20 open alarms, so with more than 20 the mark keeps
+  blinking.

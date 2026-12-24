@@ -64,3 +64,13 @@ export function everySampleViewHasALegend(): void {
   const inlet = CLASSIC_TEMPLATE.find((v) => v.slug === "inlet");
   expect(Object.keys(inlet === undefined ? {} : words(inlet.drawing))).toEqual(["Pumps, motors", "Gates, valves", "Mode", "Lines", "Alarm", "Data"]);
 }
+
+/** Where the drawing moves, its legend says what a blink means; where it stands still, it does not. */
+export function aBlinkIsExplainedWhereItCanBeSeen(): void {
+  const d = drawing([{ ...DRIVE, trip: { point: "t" } }, { ...VALVE, trip: { point: "t" } }]);
+  const groups = classicLegend(d, true);
+  const blinking = groups.flatMap((g) => g.entries.filter((e) => e.blink !== undefined).map((e) => e.text));
+  expect(blinking).toEqual(["Tripped", "Motor tripped"]);
+  expect(groups.find((g) => g.title === "Alarm")?.blink).toBe("(blinks until acknowledged)");
+  expect(JSON.stringify(classicLegend(d))).not.toContain("blinks");
+}

@@ -160,3 +160,26 @@ export function aLabelHoldsNoControlCharacter(): void {
   assert(parses({ items: [{ ...PUMP, label: "P-1 (m³/h)" }, TANK] }), "printable words must parse");
   refuses({ items: [{ ...PUMP, label: "P\u00001" }, TANK] }, "items.0.label");
 }
+
+/** Amendment 1: a pipe may need more sources, all of them or any of them; each follows the one-thing rule. */
+export function aPipeTakesFurtherFlowSources(): void {
+  const pump = { source: { unit: "p1" }, state: "pump" };
+  const tank = { source: { unit: "t1" }, signal: { point: "open" } };
+  const pipe = (over: Record<string, unknown>) => ({ pipes: [{ ...PIPE, ...over }] });
+  assert(parses(pipe({ flow: tank, flowAll: [tank], flowAny: [pump, pump] })), "a gated, shared line must parse");
+  assert(parses(pipe({ flowAny: [pump] })), "a shared line with no valve must parse");
+  refuses(pipe({ flowAny: [] }), "pipes.0.flowAny");
+  refuses(pipe({ flowAny: Array.from({ length: 9 }, () => pump) }), "pipes.0.flowAny");
+  refuses(pipe({ flowAll: [tank, { source: { unit: "t1" } }] }), "pipes.0.flowAll.1");
+  refuses(pipe({ flowAny: [{ ...pump, state: "nope" }] }), "pipes.0.flowAny.0.state");
+  refuses(pipe({ flowAny: [{ ...pump, colour: "red" }] }), "pipes.0.flowAny.0");
+  const read = mimicClassicPointKeys(mimicClassicDrawingSchema.parse({ ...DRAWING, items: [], ...pipe({ flowAll: [tank], flowAny: [pump] }) }));
+  assert((read.get("t1") ?? []).join() === "open" && (read.get("p1") ?? []).includes("pump_status"), "the resolver must answer every source's points");
+}
+
+/** Amendment 1: a tank's bubbles follow a pipe of the same drawing. */
+export function aTanksAirNamesAPipe(): void {
+  const tank = { ...TANK, diffusers: true };
+  assert(parses({ items: [{ ...tank, airPipe: "line" }] }), "a pipe of the drawing must parse");
+  refuses({ items: [{ ...tank, airPipe: "gone" }] }, "items.0.airPipe");
+}

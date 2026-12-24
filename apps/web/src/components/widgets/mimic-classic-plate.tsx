@@ -1,9 +1,9 @@
 import type { MimicClassicPlate, MimicClassicPlateRow } from "@bms/shared";
 
 import { mimicAlarmTone } from "../../lib/mimic";
-import { CLASSIC_ALARM, CLASSIC_PHASE, plateText, type ClassicPaint, type ClassicReader } from "../../lib/mimic-classic";
+import { classicPlateAlarms, CLASSIC_ALARM, CLASSIC_PHASE, plateText, type ClassicPaint, type ClassicReader } from "../../lib/mimic-classic";
 import { CLASSIC_PLATE, plateRowsHeight } from "../../lib/mimic-classic-editor-geometry";
-import { plateLamps, type ClassicSample } from "../../lib/mimic-classic-state";
+import { classicAcknowledged, classicAcknowledgedText, classicAlarmBlinks, plateLamps, type ClassicSample } from "../../lib/mimic-classic-state";
 
 const { head: HEAD_H, row: ROW_H, lamps: LAMP_H } = CLASSIC_PLATE;
 const VALUE: ClassicPaint = { fill: "fill-scada-plate", ink: "fill-on-dark" };
@@ -16,6 +16,7 @@ type ClassicPlateProps = {
   readonly reader: ClassicReader;
   /** The points the drawing's plates show for this asset, this plate's included. */
   readonly platedPoints?: ReadonlySet<string>;
+  readonly motion?: boolean;
 };
 
 const NO_POINTS: ReadonlySet<string> = new Set();
@@ -48,7 +49,7 @@ function said(row: MimicClassicPlateRow, sample: ClassicSample | null | undefine
  * hollow `- - -`. An open alarm outlines the plate in its severity's tone and adds a "!" mark: the most
  * severe one on a point the plate shows, or else one that no plate of the asset shows.
  */
-export function ClassicPlate({ item, reader, platedPoints = NO_POINTS }: ClassicPlateProps) {
+export function ClassicPlate({ item, reader, platedPoints = NO_POINTS, motion = false }: ClassicPlateProps) {
   const { x, y, w } = item;
   const across = item.across === true;
   const head = item.tag === undefined ? 0 : HEAD_H;
@@ -58,9 +59,10 @@ export function ClassicPlate({ item, reader, platedPoints = NO_POINTS }: Classic
   const h = head + labelsH + rowsH + (lamps.length === 0 ? 0 : LAMP_H);
   const shown = new Set(item.rows.map((r) => r.point));
   // An alarm on a point another plate of this asset shows is that plate's to mark, not this one's.
-  const own = reader.openAlarms.find((a) => a.pointKey !== null && shown.has(a.pointKey));
-  const loose = reader.openAlarms.find((a) => a.pointKey === null || !platedPoints.has(a.pointKey));
-  const alarm = own ?? loose ?? (reader.openAlarms.length === 0 ? reader.topAlarm : null);
+  const alarms = classicPlateAlarms(reader, shown, platedPoints);
+  // The mark stands for all of these, so one that nobody acknowledged keeps it blinking.
+  const acknowledged = classicAcknowledged(alarms, reader.hiddenAlarms);
+  const alarm = alarms[0] ?? (reader.openAlarms.length === 0 ? reader.topAlarm : null);
   const alarmLook = alarm === null ? null : CLASSIC_ALARM[mimicAlarmTone(alarm.tone)];
   const labelW = !across && item.rows.some((r) => r.label !== undefined && r.lamp === undefined) ? Math.round(w * 0.36) : 0;
   const cellW = across ? w / item.rows.length : w - labelW;
@@ -73,7 +75,7 @@ export function ClassicPlate({ item, reader, platedPoints = NO_POINTS }: Classic
   return (
     <g data-testid="classic-plate" data-item-key={item.key}>
       <title>
-        {`${name}: ${reader.assetCode === null ? "" : `asset ${reader.assetCode}. `}${values.join(", ")}${litCodes.length === 0 ? "" : `. Limit ${litCodes.join(", ")}`}${alarm === null ? "" : `. ${alarm.label}: ${alarm.message}`}`}
+        {`${name}: ${reader.assetCode === null ? "" : `asset ${reader.assetCode}. `}${values.join(", ")}${litCodes.length === 0 ? "" : `. Limit ${litCodes.join(", ")}`}${alarm === null ? "" : `. ${alarm.label}: ${alarm.message}${classicAcknowledgedText(acknowledged)}`}`}
       </title>
       <rect x={x} y={y} width={w} height={h} strokeWidth={1} className="fill-surface stroke-ink" />
       {item.tag === undefined ? null : (
@@ -130,7 +132,7 @@ export function ClassicPlate({ item, reader, platedPoints = NO_POINTS }: Classic
         );
       })}
       {alarmLook === null ? null : (
-        <g data-testid="classic-plate-alarm">
+        <g data-testid="classic-plate-alarm" className={motion && classicAlarmBlinks(acknowledged) ? "classic-blink" : undefined}>
           <rect x={x - 2} y={y - 2} width={w + 4} height={h + 4} fill="none" strokeWidth={2.5} className={alarmLook.stroke} />
           <path d={`M${x + w} ${y - 9} l7 13 h-14 Z`} strokeWidth={0.8} className={`${alarmLook.paint.fill} stroke-ink`} />
           <text x={x + w} y={y + 2.6} textAnchor="middle" fontSize={9} fontWeight={700} className={alarmLook.paint.ink}>
